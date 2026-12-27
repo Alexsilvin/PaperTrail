@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import { api, clearSession, getSession, saveSession } from '../api.js';
 import Icon from '../components/Icon.jsx';
+import AccessHistory from '../portal/AccessHistory.jsx';
 import Applications from '../portal/Applications.jsx';
 import Dashboard from '../portal/Dashboard.jsx';
 import { DraftApplication, NewApplication } from '../portal/Intake.jsx';
@@ -9,6 +10,7 @@ import Profile from '../portal/Profile.jsx';
 import Services from '../portal/Services.jsx';
 import StaffConsole from '../portal/StaffConsole.jsx';
 import { SERVICE_FORMS } from '../portal/serviceForms.js';
+import Wallet from '../portal/Wallet.jsx';
 import '../portal.css';
 
 export default function Portal() {
@@ -129,6 +131,8 @@ export default function Portal() {
                   <Route path="drafts/:id" element={<Keyed page={DraftApplication} {...shared} />} />
                   <Route path="applications" element={<Applications {...shared} />} />
                   <Route path="applications/:id" element={<Applications {...shared} />} />
+                  <Route path="wallet" element={<Wallet {...shared} />} />
+                  <Route path="access" element={<AccessHistory {...shared} />} />
                   <Route path="profile" element={<Profile {...shared} />} />
                   <Route path="*" element={<Navigate to="/app" replace />} />
                 </Routes>
@@ -147,23 +151,31 @@ function Keyed({ page: Page, ...props }) {
   return <Page key={pathname} {...props} />;
 }
 
+/** The side note for each section, by the part of the address after /app/. */
+const UPLOAD_NOTE = ['Uploads', 'PDF, JPG or PNG, up to 12 MB each. Files are stored privately.'];
+const NOTES = {
+  dashboard: ['Notifications', 'Updates appear here. SMS and email are not available yet.'],
+  services: UPLOAD_NOTE,
+  drafts: UPLOAD_NOTE,
+  applications: ['Office dates', 'Dates given by an office are estimates, not guarantees.'],
+  wallet: ['Issued documents', 'Only a document signed by the office is official. Files you uploaded are kept with each application.'],
+  access: ['Your privacy', 'Staff names are not shown. You see their role and office.'],
+  profile: ['About this record', 'You entered these details yourself. No office has checked them.'],
+};
+
 function SideNav({ count }) {
   const { pathname } = useLocation();
   const service = useMatch('/app/services/:code')?.params.code;
   const inDraft = pathname.startsWith('/app/drafts/');
   const note = SERVICE_FORMS[service]
     ? ['Competent authority', SERVICE_FORMS[service].authority]
-    : pathname.startsWith('/app/services') || inDraft
-      ? ['Uploads', 'PDF, JPG or PNG, up to 12 MB each. Files are stored privately.']
-      : pathname.startsWith('/app/applications')
-        ? ['Office dates', 'Dates given by an office are estimates, not guarantees.']
-        : pathname.startsWith('/app/profile')
-          ? ['About this record', 'You entered these details yourself. No office has checked them.']
-          : ['Notifications', 'Updates appear here. SMS and email are not available yet.'];
+    : NOTES[pathname.split('/')[2]] || NOTES.dashboard;
   const links = [
     { to: '/app', label: 'Dashboard', icon: 'grid', end: true },
     { to: '/app/services', label: 'Services', icon: 'file' },
     { to: '/app/applications', label: 'My applications', icon: 'brief', count, on: inDraft },
+    { to: '/app/wallet', label: 'Wallet', icon: 'wallet' },
+    { to: '/app/access', label: 'Access history', icon: 'eye' },
     { to: '/app/profile', label: 'Profile', icon: 'user' },
   ];
   return (

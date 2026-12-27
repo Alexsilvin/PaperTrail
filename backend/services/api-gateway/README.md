@@ -16,6 +16,7 @@ The bootstrap administrator provisions office/agent accounts with `POST /v1/admi
 ## Main API routes
 
 - `POST /v1/auth/register`, `POST /v1/auth/login`, `GET /v1/me`, `PATCH /v1/me` (identity details are locked while an application is being processed)
+- `GET /v1/me/access` (which staff roles and offices accessed the citizen's applications, and why)
 - `GET /v1/services`, `GET /v1/offices?serviceCode=...`
 - `POST /v1/requests`, `POST /v1/requests/:id/documents?type=...`, `POST /v1/requests/:id/submit`
 - `GET /v1/requests`, `GET /v1/requests/:id`, `PATCH /v1/requests/:id` (drafts only)
@@ -28,6 +29,6 @@ All authenticated endpoints use `Authorization: Bearer <JWT>`. See `backend/cont
 
 ## Prototype security boundaries
 
-Passwords are scrypt-hashed and JWTs expire after eight hours. Office request queries and document downloads are scoped to the user's office code; citizens only see their own requests. Uploads are limited to PDF/JPEG/PNG and checked by file signature. Local uploaded files are stored under `UPLOAD_DIR` with restrictive file permissions.
+Passwords are scrypt-hashed and JWTs expire after eight hours. Office request queries and document downloads are scoped to the user's office code; citizens only see their own requests. Citizens can see each staff access to their applications; a queue view is recorded once per staff member and application each day. The legal basis is not recorded, and audit entries are not hash-chained yet. Uploads are limited to PDF/JPEG/PNG and checked by file signature. Local uploaded files are stored under `UPLOAD_DIR` with restrictive file permissions.
 
 For production, replace local file storage with private object storage, add malware scanning, rate limiting, account recovery and verification, managed secrets, TLS, and office identity provisioning. Do not use real citizen records in this prototype.

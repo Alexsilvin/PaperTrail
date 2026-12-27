@@ -440,3 +440,73 @@ test("citizens can edit their own drafts and profile until an application is bei
     await rm(storageDirectory, { recursive: true, force: true });
   }
 });
+
+test("citizens see which roles and offices accessed their applications", async () => {
+  const pool = await createTestPool();
+  const storageDirectory = await mkdtemp(path.join(os.tmpdir(), "papertrail-api-test-"));
+  const app = await buildApp({ pool, storageDirectory, jwtSecret: "integration-test-secret-with-at-least-32-characters" });
+  async function register(email) {
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/auth/register",
+      payload: {
+        fullName: "Access Test", email, password: "CitizenPassword123", passwordAcknowledged: true,
+        dateOfBirth: "1995-02-10", placeOfBirth: "Douala", gender: "Female", phone: "699000000", region: "Littoral"
+      }
+    });
+    return { authorization: `Bearer ${response.json().token}` };
+  }
+  try {
+    const owner = await register("owner@example.test");
+    const other = await register("other@example.test");
+    const agentUser = await insertStaff(pool, "agent");
+    const agent = { authorization: `Bearer ${agentUser.token}` };
+    const office = { authorization: `Bearer ${(await insertStaff(pool, "office", "identity-littoral")).token}` };
+    const send = (method, url, headers, payload) => app.inject({ method, url, headers, payload });
+    const history = async (headers) => (await send("GET", "/v1/me/access", headers)).json().access;
+
+    const draft = await send("POST", "/v1/requests", owner, { serviceCode: "national_id" });
+    const id = draft.json().request.id;
+    let documentId;
+    for (const type of ["birth_certificate", "identity_photo"]) {
+      const upload = multipartPdf(`${type}.pdf`);
+      const response = await app.inject({ method: "POST", url: `/v1/requests/${id}/documents?type=${type}`, headers: { ...owner, ...upload.headers }, payload: upload.payload });
+      documentId = response.json().document.id;
+    }
+    await send("POST", `/v1/requests/${id}/submit`, owner);
+    await send("GET", `/v1/requests/${id}/documents/${documentId}`, owner);
+    assert.deepEqual(await history(owner), [], "the citizen's own actions are not staff access");
+
+    await send("GET", "/v1/agent/requests", agent);
+    await send("GET", "/v1/agent/requests", agent);
+    assert.equal((await send("GET", `/v1/requests/${id}/documents/${documentId}`, agent)).statusCode, 200);
+    await send("POST", `/v1/agent/requests/${id}/claim`, agent);
+    await send("POST", `/v1/agent/requests/${id}/forward`, agent, { officeCodes: ["identity-littoral"] });
+    await send("GET", "/v1/office/requests", office);
+    await send("GET", "/v1/office/requests", office);
+
+    const access = await history(owner);
+    const count = (action, role) => access.filter((entry) => entry.action === action && entry.role === role).length;
+    assert.equal(count("request.view", "agent"), 1);
+    assert.equal(count("request.view", "office"), 1);
+    assert.equal(count("request.claim", "agent"), 1);
+    assert.equal(count("request.forward", "agent"), 1);
+    assert.equal(access.length, 5);
+    assert.equal(access.find((entry) => entry.role === "office").office, "Littoral Identity Office");
+    const read = access.find((entry) => entry.action === "document.read");
+    assert.equal(read.document, "Recent passport-style photo");
+    assert.equal(read.requestId, id);
+    assert.ok(access.every((entry) => entry.purpose && entry.createdAt));
+    assert.ok(!JSON.stringify(access).includes(agentUser.fullName), "staff names are not shown");
+
+    await pool.query("UPDATE audit_events SET created_at = $1 WHERE action = 'request.view'", [new Date(Date.now() - 25 * 60 * 60 * 1000)]);
+    await send("GET", "/v1/agent/requests", agent);
+    assert.equal((await history(owner)).filter((entry) => entry.action === "request.view" && entry.role === "agent").length, 2);
+
+    assert.deepEqual(await history(other), []);
+    assert.equal((await send("GET", "/v1/me/access", agent)).statusCode, 403);
+  } finally {
+    await app.close();
+    await rm(storageDirectory, { recursive: true, force: true });
+  }
+});

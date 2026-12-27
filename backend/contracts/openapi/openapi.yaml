@@ -106,6 +106,37 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { description: Citizen role required }
         "409": { description: Identity details are locked while an application is being processed }
+  /v1/me/access:
+    get:
+      summary: List staff access to the authenticated citizen's applications
+      description: >-
+        Newest first, at most 200 entries. Names the role and office, never the staff member.
+        Seeing an application in a work queue is recorded once per staff member each day.
+      responses:
+        "200":
+          description: Access history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access, truncated]
+                properties:
+                  truncated: { type: boolean, description: Older entries exist but are not included }
+                  access:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        action: { type: string }
+                        role: { type: string, enum: [agent, office, admin] }
+                        office: { type: [string, "null"] }
+                        document: { type: [string, "null"], description: Label of the opened document }
+                        purpose: { type: string }
+                        requestId: { type: string, format: uuid }
+                        serviceName: { type: string }
+                        createdAt: { type: string, format: date-time }
+        "403": { description: Citizen role required }
   /v1/admin/offices:
     post:
       summary: Add an office/site
