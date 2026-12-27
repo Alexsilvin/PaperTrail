@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { newDb } from "pg-mem";
@@ -302,6 +303,73 @@ test("citizen request is routed through an agent and office-scoped review before
       headers: { authorization: `Bearer ${otherToken}` }
     });
     assert.equal(otherAccess.statusCode, 404);
+  } finally {
+    await app.close();
+    await rm(storageDirectory, { recursive: true, force: true });
+  }
+});
+
+test("an upload that finishes after submission cannot replace a submitted document", async () => {
+  const pool = await createTestPool();
+  const storageDirectory = await mkdtemp(path.join(os.tmpdir(), "papertrail-api-test-"));
+  const app = await buildApp({ pool, storageDirectory, jwtSecret: "integration-test-secret-with-at-least-32-characters" });
+  try {
+    const registration = await app.inject({
+      method: "POST",
+      url: "/v1/auth/register",
+      payload: {
+        fullName: "Slow Upload",
+        email: "slow@example.test",
+        password: "CitizenPassword123",
+        passwordAcknowledged: true,
+        dateOfBirth: "1995-02-10",
+        placeOfBirth: "Douala",
+        gender: "Female",
+        phone: "699000000",
+        region: "Littoral"
+      }
+    });
+    const auth = { authorization: `Bearer ${registration.json().token}` };
+    const draft = await app.inject({ method: "POST", url: "/v1/requests", headers: auth, payload: { serviceCode: "national_id" } });
+    const requestId = draft.json().request.id;
+    for (const documentType of ["birth_certificate", "identity_photo"]) {
+      const upload = multipartPdf(`${documentType}.pdf`);
+      const response = await app.inject({
+        method: "POST",
+        url: `/v1/requests/${requestId}/documents?type=${documentType}`,
+        headers: { ...auth, ...upload.headers },
+        payload: upload.payload
+      });
+      assert.equal(response.statusCode, 201, response.body);
+    }
+
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const late = multipartPdf("late.pdf");
+    let slowRequest;
+    const lateStatus = new Promise((resolve, reject) => {
+      slowRequest = http.request({
+        host: "127.0.0.1",
+        port: app.server.address().port,
+        method: "POST",
+        path: `/v1/requests/${requestId}/documents?type=identity_photo`,
+        headers: { ...auth, ...late.headers, "content-length": Buffer.byteLength(late.payload) }
+      }, (response) => {
+        response.resume();
+        response.on("end", () => resolve(response.statusCode));
+      });
+      slowRequest.on("error", reject);
+      slowRequest.write(late.payload.slice(0, 40));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const submitted = await app.inject({ method: "POST", url: `/v1/requests/${requestId}/submit`, headers: auth });
+    assert.equal(submitted.statusCode, 202, submitted.body);
+    slowRequest.end(late.payload.slice(40));
+    assert.equal(await lateStatus, 409);
+
+    const detail = await app.inject({ method: "GET", url: `/v1/requests/${requestId}`, headers: auth });
+    const names = detail.json().request.documents.map((document) => document.name).sort();
+    assert.deepEqual(names, ["birth_certificate.pdf", "identity_photo.pdf"]);
+    assert.equal((await readdir(storageDirectory)).length, 2);
   } finally {
     await app.close();
     await rm(storageDirectory, { recursive: true, force: true });

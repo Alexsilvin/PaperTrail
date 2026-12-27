@@ -17,15 +17,6 @@ export const assurances = [
   { title: 'Checkable by anyone', text: 'Banks, schools and employers scan the QR code to confirm it.' },
 ];
 
-export const documents = [
-  { name: 'Birth certificate', fr: 'Acte de naissance', tag: 'Online' },
-  { name: 'Marriage certificate', fr: 'Acte de mariage', tag: 'Online' },
-  { name: 'Residence certificate', fr: 'Certificat de résidence', tag: 'Online' },
-  { name: 'Business registration', fr: 'Immatriculation d’entreprise', tag: 'Online' },
-  { name: 'Tax number', fr: 'Numéro d’identifiant unique', tag: 'Online' },
-  { name: 'Land title transfer', fr: 'Mutation de titre foncier', tag: 'Office visit' },
-];
-
 export const stages = [
   { word: 'RECEIVED', color: 'blue', text: 'You send the request and pay once, by mobile money or at a counter.' },
   { word: 'CHECKED', color: 'blue', text: 'The council confirms your record and any documents you attached.' },
@@ -48,16 +39,12 @@ export const features = [
 
 export const phoneServices = [
   [
+    { name: 'National identity card', icon: 'user', tag: 'Online' },
     { name: 'Birth certificate', icon: 'file', tag: 'Online' },
-    { name: 'Marriage certificate', icon: 'heart', tag: 'Online' },
   ],
   [
-    { name: 'Residence certificate', icon: 'home', tag: 'Online' },
-    { name: 'Business registration', icon: 'brief', tag: 'Online' },
-  ],
-  [
-    { name: 'Tax number', icon: 'landmark', tag: 'Online' },
-    { name: 'Land title transfer', icon: 'pin', tag: 'Office visit' },
+    { name: 'Land title', icon: 'pin', tag: 'Online' },
+    { name: 'Location permit', icon: 'home', tag: 'Online' },
   ],
 ];
 
@@ -82,7 +69,7 @@ export const contactInfo = [
 ];
 
 export const footerCols = [
-  { title: 'Documents', links: ['Birth certificate', 'Marriage certificate', 'Residence certificate', 'Business registration'] },
+  { title: 'Documents', links: ['National identity card', 'Birth certificate', 'Land title', 'Location permit'] },
   { title: 'Company', links: ['About us', 'Contact us', 'For councils', 'Press'] },
   { title: 'Help', links: ['Verify a document', 'Track a request', 'Privacy', 'Terms'] },
 ];

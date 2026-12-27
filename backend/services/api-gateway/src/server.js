@@ -443,13 +443,23 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
       .slice(0, 180) || "upload";
     let replacedStorageKey;
     let uploadedDocument;
+    const client = await pool.connect().catch(async (error) => {
+      await fs.unlink(filePath).catch((unlinkError) => request.log.error({ err: unlinkError }, "Could not remove failed upload"));
+      throw error;
+    });
     try {
-      const previous = await pool.query(
+      await client.query("BEGIN");
+      // The file can take a while to arrive, so check again that the request is still editable.
+      const current = await client.query("SELECT status FROM service_requests WHERE id = $1 FOR UPDATE", [row.id]);
+      if (!["draft", "requires_information"].includes(current.rows[0]?.status)) {
+        throw httpError(409, "REQUEST_NOT_EDITABLE", "This request can no longer be edited.");
+      }
+      const previous = await client.query(
         "SELECT storage_key FROM request_documents WHERE request_id = $1 AND document_type = $2",
         [row.id, documentType]
       );
       replacedStorageKey = previous.rows[0]?.storage_key;
-      const result = await pool.query(
+      const result = await client.query(
         `INSERT INTO request_documents (id, request_id, owner_id, document_type, original_name, storage_key, mime_type, byte_size)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (request_id, document_type) DO UPDATE SET
@@ -461,13 +471,17 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
          RETURNING id, document_type, original_name, mime_type, byte_size, created_at`,
         [randomUUID(), row.id, request.principal.id, documentType, originalName, storageKey, mimeType, buffer.length]
       );
-      if (replacedStorageKey) {
-        await fs.unlink(path.join(uploads, replacedStorageKey)).catch((unlinkError) => request.log.error({ err: unlinkError }, "Could not remove replaced upload"));
-      }
+      await client.query("COMMIT");
       uploadedDocument = publicDocument(result.rows[0]);
     } catch (error) {
+      await client.query("ROLLBACK").catch((rollbackError) => request.log.error({ err: rollbackError }, "Could not roll back upload"));
       await fs.unlink(filePath).catch((unlinkError) => request.log.error({ err: unlinkError }, "Could not remove failed upload"));
       throw error;
+    } finally {
+      client.release();
+    }
+    if (replacedStorageKey) {
+      await fs.unlink(path.join(uploads, replacedStorageKey)).catch((unlinkError) => request.log.error({ err: unlinkError }, "Could not remove replaced upload"));
     }
     await audit(request, "document.upload", "service_request", row.id);
     reply.code(201).send({ document: uploadedDocument });

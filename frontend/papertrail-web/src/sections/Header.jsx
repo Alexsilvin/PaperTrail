@@ -14,6 +14,7 @@ export default function Header() {
           {navLinks.map((l) => (
             <Link key={l.id} to={`/#${l.id}`} onClick={() => setOpen(false)}>{l.label}</Link>
           ))}
+          <Link className="nav__links-signin" to="/signin" onClick={() => setOpen(false)}>Sign in</Link>
         </nav>
         <div className="nav__actions">
           <span className="nav__lang">EN · FR</span>

@@ -1,9 +1,15 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Photo from '../components/Photo.jsx';
 import { Reveal } from '../components/Motion.jsx';
-import { documents } from '../data.js';
+import { api } from '../api.js';
 
 export default function Documents() {
+  const [services, setServices] = useState([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    api('/v1/services').then((list) => setServices(list || []), () => setFailed(true));
+  }, []);
   return (
     <section id="documents" className="documents" aria-labelledby="documents-title">
       <div className="wrap documents__grid">
@@ -13,15 +19,14 @@ export default function Documents() {
           <Photo className="documents__photo" file="hall.jpg" alt="A council hall in Cameroon" caption="Photo: council hall, Cameroon" />
         </Reveal>
         <ol className="index">
-          {documents.map((d, i) => (
-            <Reveal as="li" key={d.name} delay={i * 50}>
-              <Link to="/signup" className="entry">
+          {failed && <li className="lead" role="status">The list of services could not be loaded. Please try again later.</li>}
+          {services.map((d, i) => (
+            <Reveal as="li" key={d.code} delay={i * 50}>
+              <Link to={`/signup?service=${d.code}`} className="entry">
                 <span className="entry__title">
                   <b>{d.name}</b>
-                  <em>{d.fr}</em>
+                  <em>{d.description}</em>
                 </span>
-                <span className="entry__leader" aria-hidden="true" />
-                <span className={`entry__tag ${d.tag === 'Online' ? 'is-green' : 'is-red'}`}>{d.tag}</span>
               </Link>
             </Reveal>
           ))}

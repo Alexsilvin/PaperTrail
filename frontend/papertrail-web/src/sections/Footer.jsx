@@ -3,7 +3,7 @@ import Stamp from '../components/Stamp.jsx';
 import { Land } from '../components/Motion.jsx';
 import { footerCols } from '../data.js';
 
-const target = { 'About us': '/#about', 'Contact us': '/#contact', 'Verify a document': '/#verify', 'Birth certificate': '/#documents', 'Marriage certificate': '/#documents', 'Residence certificate': '/#documents', 'Business registration': '/#documents' };
+const target = { 'About us': '/#about', 'Contact us': '/#contact', 'Verify a document': '/#verify', 'National identity card': '/#documents', 'Birth certificate': '/#documents', 'Land title': '/#documents', 'Location permit': '/#documents' };
 
 export default function Footer() {
   return (
