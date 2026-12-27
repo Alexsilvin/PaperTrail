@@ -15,10 +15,10 @@ The bootstrap administrator provisions office/agent accounts with `POST /v1/admi
 
 ## Main API routes
 
-- `POST /v1/auth/register`, `POST /v1/auth/login`, `GET /v1/me`
+- `POST /v1/auth/register`, `POST /v1/auth/login`, `GET /v1/me`, `PATCH /v1/me` (identity details are locked while an application is being processed)
 - `GET /v1/services`, `GET /v1/offices?serviceCode=...`
 - `POST /v1/requests`, `POST /v1/requests/:id/documents?type=...`, `POST /v1/requests/:id/submit`
-- `GET /v1/requests`, `GET /v1/requests/:id`
+- `GET /v1/requests`, `GET /v1/requests/:id`, `PATCH /v1/requests/:id` (drafts only)
 - `GET /v1/agent/requests`, `POST /v1/agent/requests/:id/claim`, `POST /v1/agent/requests/:id/forward` (`officeCodes`, optional `routingMode`)
 - `GET /v1/office/requests`, `POST /v1/office/requests/:id/update`
 - `GET /v1/agent/requests/:id/office-updates`, `POST /v1/agent/requests/:id/relay`

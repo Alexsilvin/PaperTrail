@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import AuthLayout from './AuthLayout.jsx';
+import AuthCard, { Field } from './AuthCard.jsx';
+import Icon from '../components/Icon.jsx';
 import { api, getSession, saveSession } from '../api.js';
 
 export default function SignIn() {
@@ -27,31 +28,38 @@ export default function SignIn() {
   };
   if (getSession()) return <Navigate to={{ pathname: '/app', search }} replace />;
   return (
-    <AuthLayout photo="hall.jpg" photoAlt="A council hall" photoCaption="Photo: council hall" cardTitle="Pick up where you left off." cardText="Track a request, open your wallet or verify a document.">
-      <form onSubmit={submit} noValidate className="roomy">
-        <div className="auth__heading">
-          <h1>Sign in</h1>
-          <p>Welcome back. Follow your requests, open your documents or verify a copy.</p>
-        </div>
-        <label className="afld"><span>Email address</span>
+    <AuthCard
+      back="/"
+      backLabel="Back to website"
+      kicker="Citizen portal access"
+      title="Sign in to your account"
+      intro="Access your submitted applications, office-provided completion dates and relayed messages."
+    >
+      <form onSubmit={submit} noValidate className="ledger__form">
+        <Field label="Email address" icon="mail">
           <input name="email" type="email" placeholder="name@example.com" autoComplete="username" />
-        </label>
-        <label className="afld"><span>Password</span>
-          <span className="afld__box">
-            <input name="pw" type={show ? 'text' : 'password'} placeholder="Your password" autoComplete="current-password" />
-            <button type="button" onClick={() => setShow((s) => !s)} aria-pressed={show}>{show ? 'Hide' : 'Show'}</button>
-          </span>
-        </label>
-        <div className="auth__options">
-          <label className="check"><input type="checkbox" /><i /> Keep me signed in</label>
-          <a href="#forgot">Forgot password?</a>
-        </div>
-        <button className="btn btn--ink btn--wide" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        <div className="auth__or"><i />or<i /></div>
-        <button className="btn btn--line btn--wide" type="button">Send me a code by SMS</button>
-        {msg && <p className="auth__msg" role="status">{msg}</p>}
-        <p className="auth__switch">New to PaperTrail? <Link to={{ pathname: '/signup', search }}>Create an account</Link></p>
+        </Field>
+        <Field
+          label="Password"
+          icon="lock"
+          aside={(
+            <>
+              <button className="afld__link" type="button" onClick={() => setMsg('Online password reset is not available yet. Please contact us for help.')}>Forgot password?</button>
+              <button className="afld__eye" type="button" onClick={() => setShow((s) => !s)} aria-pressed={show} aria-label="Show password"><Icon name={show ? 'eyeOff' : 'eye'} size={18} /></button>
+            </>
+          )}
+        >
+          <input name="pw" type={show ? 'text' : 'password'} placeholder="Enter your portal password" autoComplete="current-password" />
+        </Field>
+        {msg && <p className="auth__msg" role="alert">{msg}</p>}
+        <button className="btn btn--ink btn--wide" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in to portal'}</button>
       </form>
-    </AuthLayout>
+      <div className="auth__or"><i />or<i /></div>
+      <button className="btn btn--line btn--wide ledger__google" type="button" disabled><Icon name="shield" size={18} /> Google sign-in is coming later</button>
+      <div className="ledger__foot">
+        <p>New citizen applicant? <Link to={{ pathname: '/signup', search }}>Create citizen account</Link></p>
+        <small>Agents and office officers sign in here with the staff account their administrator gave them.</small>
+      </div>
+    </AuthCard>
   );
 }

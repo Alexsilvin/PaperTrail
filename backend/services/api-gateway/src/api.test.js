@@ -375,3 +375,68 @@ test("an upload that finishes after submission cannot replace a submitted docume
     await rm(storageDirectory, { recursive: true, force: true });
   }
 });
+
+test("citizens can edit their own drafts and profile until an application is being processed", async () => {
+  const pool = await createTestPool();
+  const storageDirectory = await mkdtemp(path.join(os.tmpdir(), "papertrail-api-test-"));
+  const app = await buildApp({ pool, storageDirectory, jwtSecret: "integration-test-secret-with-at-least-32-characters" });
+  const profile = {
+    fullName: "Edit Test",
+    dateOfBirth: "1995-02-10",
+    placeOfBirth: "Douala",
+    gender: "Female",
+    phone: "699000000",
+    region: "Littoral",
+    nationality: "Cameroonian",
+    motherName: "",
+    fatherName: ""
+  };
+  async function register(email) {
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/auth/register",
+      payload: { ...profile, email, password: "CitizenPassword123", passwordAcknowledged: true }
+    });
+    assert.equal(response.statusCode, 201, response.body);
+    return { authorization: `Bearer ${response.json().token}` };
+  }
+  try {
+    const owner = await register("owner@example.test");
+    const other = await register("other@example.test");
+    const send = (method, url, headers, payload) => app.inject({ method, url, headers, payload });
+
+    const draft = await send("POST", "/v1/requests", owner, { serviceCode: "land_title", location: "Centre", details: { parcel: "Lot 1" } });
+    const url = `/v1/requests/${draft.json().request.id}`;
+    const edited = await send("PATCH", url, owner, { location: "Littoral", details: { parcel: "Lot 2" } });
+    assert.equal(edited.statusCode, 200, edited.body);
+    const saved = (await send("GET", url, owner)).json().request;
+    assert.equal(saved.location, "Littoral");
+    assert.deepEqual(saved.details, { parcel: "Lot 2" });
+    assert.equal((await send("PATCH", url, owner, { details: {} })).json().error.code, "LOCATION_REQUIRED");
+    assert.equal((await send("PATCH", url, other, { location: "Taken", details: {} })).statusCode, 404);
+
+    // A draft does not lock the profile.
+    const renamed = await send("PATCH", "/v1/me", owner, { ...profile, fullName: "Edited Name", email: "new@example.test", role: "admin" });
+    assert.equal(renamed.statusCode, 200, renamed.body);
+    assert.equal(renamed.json().user.fullName, "Edited Name");
+    assert.equal(renamed.json().user.email, "owner@example.test");
+    assert.equal(renamed.json().user.role, "citizen");
+    assert.equal((await send("PATCH", "/v1/me", owner, { ...profile, phone: "" })).statusCode, 400);
+    assert.equal((await send("PATCH", "/v1/me", owner, { ...profile, dateOfBirth: "2999-01-01" })).json().error.code, "INVALID_DATE");
+
+    await pool.query("UPDATE service_requests SET status = 'submitted' WHERE id = $1", [draft.json().request.id]);
+    assert.equal((await send("PATCH", url, owner, { location: "Late", details: {} })).json().error.code, "REQUEST_NOT_EDITABLE");
+    assert.equal((await send("PATCH", "/v1/me", owner, profile)).json().error.code, "PROFILE_LOCKED");
+    const moved = await send("PATCH", "/v1/me", owner, { ...profile, fullName: "Edited Name", phone: "677000000", region: "Centre" });
+    assert.equal(moved.statusCode, 200, moved.body);
+    assert.equal(moved.json().user.phone, "677000000");
+    await pool.query("UPDATE service_requests SET status = 'approved' WHERE id = $1", [draft.json().request.id]);
+    assert.equal((await send("PATCH", "/v1/me", owner, profile)).statusCode, 200);
+
+    const agent = await insertStaff(pool, "agent");
+    assert.equal((await send("PATCH", "/v1/me", { authorization: `Bearer ${agent.token}` }, profile)).statusCode, 403);
+  } finally {
+    await app.close();
+    await rm(storageDirectory, { recursive: true, force: true });
+  }
+});

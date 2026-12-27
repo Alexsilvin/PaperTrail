@@ -1,6 +1,6 @@
 # PaperTrail public website (v2, council / linen)
 
-React 18 + Vite 5 + react-router. Routes: `/`, `/signin`, `/signup`, and `/app` for signed-in citizens, agents and offices.
+React 18 + Vite 5 + react-router. Routes: `/`, `/signin`, `/signup`, and `/app` for signed-in citizens, agents and offices. Citizens also have `/app/services`, `/app/services/:code`, `/app/drafts/:id`, `/app/applications`, `/app/applications/:id` and `/app/profile`.
 
     npm install
     npm run dev       # development
@@ -13,5 +13,7 @@ Only three things move: scroll reveal (fade and lift), signatures being written 
 ## Notes
 - Uses `BrowserRouter`: configure the host to fall back to `index.html`.
 - Sign in, sign up, the service list and `/app` use the API. The dev server runs on port 3000 and proxies `/v1` to port 8080.
-- The phone code step, contact and verify are demos with no backend. Verify accepts `PT-2026-004871` (valid) and `PT-2026-004790` (revoked).
+- The questions on each application form are in `src/portal/serviceForms.js`. Agents and offices see the answers with the same labels. Document checklists come from the API.
+- Drafts can be edited until they are submitted. Identity details on the profile are locked while an application is being processed; phone and region are not.
+- Contact and verify are demos with no backend. Verify accepts `PT-2026-004871` (valid) and `PT-2026-004790` (revoked).
 - Four co-founder names and photos, and the contact details, are placeholders.

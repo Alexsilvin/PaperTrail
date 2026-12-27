@@ -34,6 +34,34 @@ function validDate(value) {
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
+function readProfile(body) {
+  if (!validDate(body.dateOfBirth) || body.dateOfBirth >= new Date().toISOString().slice(0, 10)) {
+    throw httpError(400, "INVALID_DATE", "Enter a valid date of birth in the past.");
+  }
+  return {
+    fullName: requireValue(body.fullName, "Full name", 160),
+    dateOfBirth: body.dateOfBirth,
+    placeOfBirth: requireValue(body.placeOfBirth, "Place of birth", 120),
+    gender: requireValue(body.gender, "Gender", 40),
+    phone: requireValue(body.phone, "Phone number", 40),
+    region: requireValue(body.region, "Region", 80),
+    nationality: requireValue(body.nationality || "Cameroonian", "Nationality", 80),
+    motherName: typeof body.motherName === "string" ? body.motherName.trim().slice(0, 160) : "",
+    fatherName: typeof body.fatherName === "string" ? body.fatherName.trim().slice(0, 160) : ""
+  };
+}
+
+function readAnswers(service, body) {
+  const details = body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : {};
+  const location = typeof body.location === "string" && body.location.trim()
+    ? requireValue(body.location, "Location", 240)
+    : "Not specified";
+  if (["land_title", "location_permit"].includes(service.code) && location === "Not specified") {
+    throw httpError(400, "LOCATION_REQUIRED", "Provide the property or site location for this service.");
+  }
+  return { details, location };
+}
+
 function getFileExtension(mimeType) {
   return {
     "application/pdf": ".pdf",
@@ -247,13 +275,9 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
 
   app.post("/v1/auth/register", async (request, reply) => {
     const body = request.body || {};
-    const fullName = requireValue(body.fullName, "Full name", 160);
     const email = requireValue(body.email, "Email", 254).toLowerCase();
-    const dateOfBirth = body.dateOfBirth;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError(400, "INVALID_EMAIL", "Enter a valid email address.");
-    if (!validDate(dateOfBirth) || dateOfBirth >= new Date().toISOString().slice(0, 10)) {
-      throw httpError(400, "INVALID_DATE", "Enter a valid date of birth in the past.");
-    }
+    const profile = readProfile(body);
     if (!validatePassword(body.password)) {
       throw httpError(400, "WEAK_PASSWORD", "Use at least 12 characters with uppercase, lowercase, and a number.");
     }
@@ -264,15 +288,7 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
       id: randomUUID(),
       email,
       passwordHash: await hashPassword(body.password),
-      fullName,
-      dateOfBirth,
-      placeOfBirth: requireValue(body.placeOfBirth, "Place of birth", 120),
-      gender: requireValue(body.gender, "Gender", 40),
-      phone: requireValue(body.phone, "Phone number", 40),
-      region: requireValue(body.region, "Region", 80),
-      nationality: requireValue(body.nationality || "Cameroonian", "Nationality", 80),
-      motherName: typeof body.motherName === "string" ? body.motherName.trim().slice(0, 160) : "",
-      fatherName: typeof body.fatherName === "string" ? body.fatherName.trim().slice(0, 160) : ""
+      ...profile
     };
     try {
       const result = await pool.query(
@@ -305,6 +321,36 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
   app.get("/v1/me", async (request) => {
     authorize(request, ["citizen", "agent", "office", "admin"]);
     return { user: publicUser(request.principal) };
+  });
+
+  app.patch("/v1/me", async (request) => {
+    authorize(request, ["citizen"]);
+    const profile = readProfile(request.body || {});
+    const identity = [profile.fullName, profile.dateOfBirth, profile.placeOfBirth, profile.gender, profile.nationality, profile.motherName, profile.fatherName];
+    // Staff see the live profile, so identity details must not change under an application they are processing.
+    const unchanged = await pool.query(
+      `SELECT id FROM users WHERE id = $1 AND full_name = $2 AND date_of_birth = $3::date AND place_of_birth = $4
+         AND gender = $5 AND nationality = $6 AND COALESCE(mother_name, '') = $7 AND COALESCE(father_name, '') = $8`,
+      [request.principal.id, ...identity]
+    );
+    if (!unchanged.rows[0]) {
+      const open = await pool.query(
+        "SELECT id FROM service_requests WHERE citizen_id = $1 AND status NOT IN ('draft', 'approved', 'rejected') LIMIT 1",
+        [request.principal.id]
+      );
+      if (open.rows[0]) {
+        throw httpError(409, "PROFILE_LOCKED", "Identity details cannot change while an application is being processed. You can still update your phone number and region.");
+      }
+    }
+    const result = await pool.query(
+      `UPDATE users SET full_name = $2, date_of_birth = $3, place_of_birth = $4, gender = $5, nationality = $6,
+         mother_name = $7, father_name = $8, phone = $9, region = $10
+       WHERE id = $1
+       RETURNING id, email, role, office_code, full_name, date_of_birth, place_of_birth, gender, phone, region, nationality, mother_name, father_name`,
+      [request.principal.id, ...identity, profile.phone, profile.region]
+    );
+    await audit(request, "account.update", "user", request.principal.id);
+    return { user: publicUser(result.rows[0]) };
   });
 
   app.post("/v1/admin/users", async (request, reply) => {
@@ -356,13 +402,7 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
     const body = request.body || {};
     const service = getService(body.serviceCode);
     if (!service) throw httpError(400, "INVALID_SERVICE", "Choose a service from the service catalogue.");
-    const details = body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : {};
-    const location = typeof body.location === "string" && body.location.trim()
-      ? requireValue(body.location, "Location", 240)
-      : "Not specified";
-    if (["land_title", "location_permit"].includes(service.code) && location === "Not specified") {
-      throw httpError(400, "LOCATION_REQUIRED", "Provide the property or site location for this service.");
-    }
+    const { details, location } = readAnswers(service, body);
     const result = await pool.query(
       `INSERT INTO service_requests (id, citizen_id, service_code, location, details)
        VALUES ($1, $2, $3, $4, $5)
@@ -416,6 +456,22 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
         updates: updates.rows
       }
     };
+  });
+
+  app.patch("/v1/requests/:id", async (request) => {
+    authorize(request, ["citizen"]);
+    const row = await getRequest(request.params.id);
+    if (row.citizen_id !== request.principal.id) throw httpError(404, "NOT_FOUND", "Request was not found.");
+    const { details, location } = readAnswers(getService(row.service_code), request.body || {});
+    // The status is part of the update, so a draft submitted in the meantime is left alone.
+    const result = await pool.query(
+      `UPDATE service_requests SET location = $1, details = $2, updated_at = now()
+       WHERE id = $3 AND status = 'draft' RETURNING id, location, details`,
+      [location, JSON.stringify(details), row.id]
+    );
+    if (!result.rows[0]) throw httpError(409, "REQUEST_NOT_EDITABLE", "Only a draft can be changed.");
+    await audit(request, "request.update", "service_request", row.id);
+    return { request: result.rows[0] };
   });
 
   app.post("/v1/requests/:id/documents", async (request, reply) => {
