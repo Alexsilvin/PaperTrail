@@ -11,7 +11,7 @@
     "backend/shared"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace @papertrail/citizen-web",
+    "dev": "npm run dev --workspace papertrail-web",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "lint": "eslint frontend/papertrail-web/src backend/services/api-gateway/src"
