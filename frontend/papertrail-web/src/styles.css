@@ -386,6 +386,8 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .afld { display: flex; flex-direction: column; gap: 8px; }
 .afld > span:first-child { font: 400 13px/20px var(--sans); color: var(--ink-soft); }
 .afld input { width: 100%; height: 50px; padding: 0 16px; background: #fff; border: 1px solid var(--linen-400); border-radius: 3px; font: 400 15px/24px var(--sans); }
+.afld select { width: 100%; height: 50px; padding: 0 12px; background: #fff; border: 1px solid var(--linen-400); border-radius: 3px; font: 400 15px/24px var(--sans); }
+.afld select[aria-invalid='true'] { border-color: var(--red); }
 .afld input::placeholder { color: var(--ink-faint); }
 .afld input[aria-invalid='true'] { border-color: var(--red); }
 .afld__box { display: flex; align-items: center; background: #fff; border: 1px solid var(--linen-400); border-radius: 3px; overflow: hidden; }
@@ -395,7 +397,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .afld small { font: 400 13px/20px var(--sans); color: var(--ink-faint); }
 .afld em, .afld__err { font: 400 13px/20px var(--sans); font-style: normal; color: var(--red); }
 .auth__options { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.auth__options a { font: 400 13px/20px var(--sans); color: var(--blue); padding: 8px 0; }
+.auth__options a, .auth__options button { font: 400 13px/20px var(--sans); color: var(--blue); padding: 8px 0; }
 .check { position: relative; display: inline-flex; align-items: flex-start; gap: 12px; color: var(--ink-soft); cursor: pointer; }
 .check input { position: absolute; opacity: 0; width: 20px; height: 20px; margin: 0; }
 .check i { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-top: 2px; border: 1.5px solid var(--ink); border-radius: 3px; font-style: normal; color: #fff; font: 400 13px/20px var(--sans); }
@@ -405,6 +407,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .btn--wide { width: 100%; }
 .btn--wide.btn--ink { padding: 16px 0; }
 .btn--wide.btn--line { padding: 16px 0; }
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .auth__or { display: flex; align-items: center; gap: 14px; font: 400 13px/20px var(--sans); color: var(--ink-faint); }
 .auth__or i { flex: 1; height: 1px; background: var(--linen-300); }
 .auth__switch { color: var(--ink-soft); }

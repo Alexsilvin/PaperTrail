@@ -118,4 +118,8 @@ CREATE TABLE IF NOT EXISTS audit_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS detail TEXT;
+
+CREATE INDEX IF NOT EXISTS audit_events_resource_idx
+  ON audit_events (resource_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS audit_events_created_idx ON audit_events (created_at DESC);
