@@ -1,5 +1,8 @@
 const SESSION_KEY = 'papertrail-session';
 
+/** Where the portal sends people who are signed out. Change it to '/signin' once the public page connects to accounts. */
+export const SIGN_IN_PATH = '/app/signin';
+
 export const API_BASE = import.meta.env.VITE_API_URL || '';
 
 export async function api(path, { token, ...options } = {}) {

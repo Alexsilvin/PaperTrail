@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useMatch, useSearchParams } from 'react-router-dom';
-import { api, clearSession, getSession, saveSession } from '../api.js';
+import { SIGN_IN_PATH, api, clearSession, getSession, saveSession } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import AccessHistory from '../portal/AccessHistory.jsx';
 import Applications from '../portal/Applications.jsx';
@@ -93,7 +93,7 @@ export default function Portal() {
     }
   }
 
-  if (!token || !user) return <Navigate to={{ pathname: '/signin', search: searchParams.toString() }} replace />;
+  if (!token || !user) return <Navigate to={{ pathname: SIGN_IN_PATH, search: searchParams.toString() }} replace />;
 
   // Open the service the citizen picked on the public site.
   const chosen = searchParams.get('service');
