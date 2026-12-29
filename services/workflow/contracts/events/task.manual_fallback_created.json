@@ -1,0 +1,28 @@
+﻿{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/task.manual_fallback_created",
+  "title": "task.manual_fallback_created",
+  "description": "Emitted when a failed auto step creates a manual fallback task for an officer.",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "task.manual_fallback_created" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["taskId","failedStepKey","role","officeId"],
+      "properties": {
+        "taskId":        { "type": "string", "format": "uuid" },
+        "failedStepKey": { "type": "string" },
+        "role":          { "type": "string" },
+        "officeId":      { "type": "string", "format": "uuid" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

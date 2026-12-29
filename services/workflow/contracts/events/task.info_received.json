@@ -1,0 +1,25 @@
+﻿{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/task.info_received",
+  "title": "task.info_received",
+  "description": "Emitted when the citizen replies to an information request, resuming the task SLA.",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "task.info_received" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["taskId"],
+      "properties": {
+        "taskId": { "type": "string", "format": "uuid" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

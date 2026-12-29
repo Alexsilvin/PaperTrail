@@ -1,0 +1,30 @@
+﻿{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/appointment.required",
+  "title": "appointment.required",
+  "description": "Emitted by M2 to request M5 to schedule a physical appointment for the citizen.",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "appointment.required" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["stepKey","office","purpose","maxWaitDays","tokenId","waitDeadline"],
+      "properties": {
+        "stepKey":      { "type": "string" },
+        "office":       { "type": "string" },
+        "purpose":      { "type": "string" },
+        "maxWaitDays":  { "type": "integer", "minimum": 1 },
+        "tokenId":      { "type": "string", "format": "uuid" },
+        "waitDeadline": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
