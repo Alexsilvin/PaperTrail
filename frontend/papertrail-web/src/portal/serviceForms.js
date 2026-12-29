@@ -13,7 +13,6 @@ const applicant = [
 
 export const SERVICE_FORMS = {
   national_id: {
-    number: 'SVC-01',
     short: 'National ID',
     icon: 'card',
     title: 'National identity card application',
@@ -33,7 +32,6 @@ export const SERVICE_FORMS = {
     location: ['identificationPost'],
   },
   birth_certificate: {
-    number: 'SVC-02',
     short: 'Birth certificate',
     icon: 'file',
     title: 'Birth certificate application',
@@ -59,7 +57,6 @@ export const SERVICE_FORMS = {
     location: ['registryMunicipality'],
   },
   land_title: {
-    number: 'SVC-03',
     short: 'Land title',
     icon: 'landmark',
     title: 'Land title and land record request',
@@ -79,7 +76,6 @@ export const SERVICE_FORMS = {
     location: ['municipality', 'parcel'],
   },
   location_permit: {
-    number: 'SVC-04',
     short: 'Building permission',
     icon: 'home',
     title: 'Location and building permission',

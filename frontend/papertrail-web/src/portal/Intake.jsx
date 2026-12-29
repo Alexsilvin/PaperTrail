@@ -57,7 +57,7 @@ export function NewApplication({ user, token, services, refresh, tell }) {
       await refresh();
       const next = submitting ? `/app/applications/${id}` : `/app/drafts/${id}`;
       tell('success', submitting ? `Application submitted. Your request ID is ${shortId(id)}.` : 'Draft saved.', next);
-      navigate(next, { replace: true });
+      navigate(next, { replace: true, state: { sent: submitting } });
     } catch (error) {
       if (id) {
         // The draft exists already, so continue there instead of creating a second one.
@@ -133,7 +133,7 @@ export function DraftApplication({ token, services, requests, refresh, tell }) {
       await api(`/v1/requests/${id}`, { token, method: 'PATCH', body });
       await api(`/v1/requests/${id}/submit`, { token, method: 'POST' });
       tell('success', `Application submitted. Your request ID is ${shortId(id)}.`, `/app/applications/${id}`);
-      navigate(`/app/applications/${id}`, { replace: true });
+      navigate(`/app/applications/${id}`, { replace: true, state: { sent: true } });
       await refresh();
     } catch (error) {
       tell('error', error.message);
@@ -184,7 +184,7 @@ function Sheet({ services, service, form, children }) {
   return (
     <>
       <nav className="crumbs" aria-label="Services">
-        <p><Link to="/app/services">Services</Link> / <span>{form.number} · {service.name}</span></p>
+        <p><Link to="/app/services">Services</Link> / <span>{service.name}</span></p>
         <ul>{services.filter((item) => item.code !== service.code && SERVICE_FORMS[item.code]).map((item) => <li key={item.code}><Link to={`/app/services/${item.code}`}>{SERVICE_FORMS[item.code].short}</Link></li>)}</ul>
       </nav>
       <article className="sheet">
@@ -241,6 +241,7 @@ function Evidence({ service, documents, stored, busy, onPick, onOpen, onRemove }
   );
   return (
     <Section number="3" title="Supporting documents" aside={`${done} of ${required.length} required ${stored ? 'uploaded' : 'added'}`}>
+      <div className="meter" aria-hidden="true"><i style={{ transform: `scaleX(${required.length ? done / required.length : 1})` }} /></div>
       <ul className="evidence-list">{required.map((document) => row(document, true))}{optional.map((document) => row(document, false))}</ul>
     </Section>
   );

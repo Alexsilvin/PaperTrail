@@ -5,10 +5,24 @@ export function Status({ value }) {
   return <span className={`status status-${value}`}>{labelFor(value)}</span>;
 }
 
-export function PageHead({ kicker, title, children }) {
+const STEPS = ['Sent', 'With an office', 'Decision'];
+
+/** How far an application has come. The status next to it says what is happening now. */
+export function Track({ request, sent = false }) {
+  const { status, target_office: office } = request;
+  const reached = status === 'draft' ? 0 : ['approved', 'rejected'].includes(status) ? 3 : office ? 2 : 1;
+  const names = status === 'approved' ? [...STEPS.slice(0, 2), 'Approved'] : status === 'rejected' ? [...STEPS.slice(0, 2), 'Not approved'] : STEPS;
+  return (
+    <span className={`track track-${status} ${sent ? 'is-sent' : ''}`} role="img" aria-label={reached ? `Step ${reached} of 3: ${names[reached - 1]}` : 'Not sent yet'}>
+      {names.map((name, index) => <span key={index} className={index < reached ? 'is-reached' : ''}><i /><small>{name}</small></span>)}
+    </span>
+  );
+}
+
+export function PageHead({ title, lead, children }) {
   return (
     <div className="page-head">
-      <div><p className="eyebrow">{kicker}</p><h1>{title}</h1></div>
+      <div><h1>{title}</h1>{lead && <p>{lead}</p>}</div>
       {children}
     </div>
   );

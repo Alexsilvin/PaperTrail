@@ -12,7 +12,7 @@ export default function Wallet({ requests, offices }) {
 
   return (
     <>
-      <PageHead kicker="Issued documents" title="Document wallet" />
+      <PageHead title="Document wallet" />
       {sample ? <SampleWallet onClose={() => setSample(false)} /> : (
         <>
           <div className="empty-state wallet-empty">

@@ -44,6 +44,9 @@ export function officeFor(request, offices) {
   return offices.find((office) => office.code === request.target_office)?.name || request.target_office;
 }
 
+/** Office messages start with the office's name; leave it out where the name is already shown. */
+export const officeMessage = (update, office) => (update.message.startsWith(`${office}: `) ? update.message.slice(office.length + 2) : update.message);
+
 export function etaFor(request) {
   if (request.status === 'requires_information') return 'Awaiting your reply';
   return request.eta ? `${formatDate(request.eta)} (est.)` : '—';

@@ -1,4 +1,5 @@
 const PATHS = {
+  chevron: 'M9 5l7 7-7 7',
   back: 'M20 12H4M10 6l-6 6 6 6',
   mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
   lock: 'M5 11h14v9H5zM8 11V8a4 4 0 018 0v3M12 15v2',

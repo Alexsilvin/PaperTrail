@@ -38,7 +38,7 @@ export default function AccessHistory({ token }) {
 
   return (
     <>
-      <PageHead kicker="Your personal data" title="Access history" />
+      <PageHead title="Access history" />
       <p className="guidance"><strong>What this shows:</strong> each time an agent or office used one of your applications, and why. Looking through a work list counts once per person each day. Your own visits are not listed.</p>
 
       {error && <div className="empty-state" role="alert">{error} <button type="button" className="text-button" onClick={() => setAttempt(attempt + 1)}>Try again</button></div>}

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import Icon from '../components/Icon.jsx';
-import { Answers, PageHead, Status } from './Parts.jsx';
+import { Land } from '../components/Motion.jsx';
+import { Answers, PageHead, Status, Track } from './Parts.jsx';
 import { answersFor } from './serviceForms.js';
 import { FILE_TYPES, etaFor, fileProblem, formatDate, formatDateTime, isActive, labelFor, officeFor, openDocument, shortId } from './requests.js';
 
@@ -17,6 +18,7 @@ const FILTERS = [
 
 export default function Applications({ token, services, requests, offices, refresh, tell }) {
   const { id } = useParams();
+  const sent = Boolean(useLocation().state?.sent);
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const words = query.trim().toLowerCase();
@@ -27,7 +29,7 @@ export default function Applications({ token, services, requests, offices, refre
 
   return (
     <>
-      <PageHead kicker="Archive and timeline" title="My applications">
+      <PageHead title="My applications">
         <Link className="primary" to="/app/services">New request</Link>
       </PageHead>
 
@@ -54,7 +56,7 @@ export default function Applications({ token, services, requests, offices, refre
             ))}
             {!shown.length && <li className="empty-state">Nothing matches this filter.</li>}
           </ul>
-          {selected ? <Dossier key={selected.id} request={selected} service={services.find((service) => service.code === selected.service_code)} offices={offices} token={token} refresh={refresh} tell={tell} />
+          {selected ? <Dossier key={selected.id} request={selected} sent={sent} service={services.find((service) => service.code === selected.service_code)} offices={offices} token={token} refresh={refresh} tell={tell} />
             : id && <div className="empty-state">This application was not found.</div>}
         </div>
       )}
@@ -62,20 +64,21 @@ export default function Applications({ token, services, requests, offices, refre
   );
 }
 
-function Dossier({ request, service, offices, token, refresh, tell }) {
+function Dossier({ request, sent, service, offices, token, refresh, tell }) {
   const updates = [...request.updates].reverse();
   const draft = request.status === 'draft';
   return (
     <article className="dossier">
       <Link className="text-button dossier__back" to="/app/applications">← All applications</Link>
       <header>
-        <div><code>Request {shortId(request.id)}</code><Status value={request.status} /></div>
+        <div><code>Request {shortId(request.id)}</code>{sent && !draft ? <Land as="span" delay={200}><Status value={request.status} /></Land> : <Status value={request.status} />}</div>
         <h2>{request.service_name}</h2>
         <dl>
           <div><dt>Office</dt><dd>{officeFor(request, offices)}</dd></div>
           <div><dt>Office estimate</dt><dd>{etaFor(request)}</dd></div>
           <div><dt>Started</dt><dd>{formatDate(request.created_at)}</dd></div>
         </dl>
+        <Track request={request} sent={sent} />
       </header>
 
       {draft ? (
@@ -98,7 +101,7 @@ function Dossier({ request, service, offices, token, refresh, tell }) {
       {request.status === 'requires_information' && <Reply request={request} service={service} token={token} refresh={refresh} tell={tell} />}
 
       <details>
-        <summary>Your answers and documents</summary>
+        <summary><Icon name="chevron" size={18} />Your answers and documents</summary>
         <Answers items={answersFor(request.service_code, request.details)} />
         <ul className="dossier__files">
           {request.documents.map((document) => (
