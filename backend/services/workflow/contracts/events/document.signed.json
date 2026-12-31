@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/document.signed",
+  "title": "document.signed",
+  "description": "Consumed by M2 from M4. Document signing completed; advances the issue_document token.",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "document.signed" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["tokenId","documentId"],
+      "properties": {
+        "tokenId":    { "type": "string", "format": "uuid" },
+        "documentId": { "type": "string", "format": "uuid", "description": "The signed document UUID assigned by M4." }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

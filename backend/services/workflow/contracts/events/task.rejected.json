@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/task.rejected",
+  "title": "task.rejected",
+  "description": "Emitted when a task is rejected. decidedBy is set when an officer rejected it; decidedBySystem is true when the engine rejected it automatically (e.g. info deadline expired, appointment timed out).",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "task.rejected" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["taskId","reason"],
+      "properties": {
+        "taskId":          { "type": "string", "format": "uuid" },
+        "decidedBy":       { "type": "string", "format": "uuid", "description": "Officer UUID. Present when a human rejected the task." },
+        "decidedBySystem": { "type": "boolean", "const": true, "description": "Present and true when the engine rejected the task automatically." },
+        "reason":          { "type": "string", "minLength": 1 }
+      },
+      "oneOf": [
+        { "required": ["decidedBy"],       "not": { "required": ["decidedBySystem"] } },
+        { "required": ["decidedBySystem"], "not": { "required": ["decidedBy"] } }
+      ],
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

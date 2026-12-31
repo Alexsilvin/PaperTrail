@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/document.issue_requested",
+  "title": "document.issue_requested",
+  "description": "Emitted by M2 to request M4 to generate and sign a document or bundle.",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "document.issue_requested" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["stepKey","tokenId"],
+      "oneOf": [
+        {
+          "required": ["template"],
+          "properties": {
+            "stepKey":   { "type": "string" },
+            "tokenId":   { "type": "string", "format": "uuid" },
+            "template":  { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "required": ["bundle","templates"],
+          "properties": {
+            "stepKey":   { "type": "string" },
+            "tokenId":   { "type": "string", "format": "uuid" },
+            "bundle":    { "type": "boolean", "const": true },
+            "templates": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "additionalProperties": false
+}

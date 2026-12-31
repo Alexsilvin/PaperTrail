@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/exchange.data_fetched",
+  "title": "exchange.data_fetched",
+  "description": "Consumed by M2 from M3. Data fetch succeeded; advances the waiting auto step token.",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "exchange.data_fetched" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["tokenId","stepKey","office","recordType"],
+      "properties": {
+        "tokenId":    { "type": "string", "format": "uuid" },
+        "stepKey":    { "type": "string" },
+        "office":     { "type": "string" },
+        "recordType": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
