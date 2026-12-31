@@ -35,6 +35,46 @@ function validDate(value) {
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
+function readProfile(body) {
+  if (!validDate(body.dateOfBirth) || body.dateOfBirth >= new Date().toISOString().slice(0, 10)) {
+    throw httpError(400, "INVALID_DATE", "Enter a valid date of birth in the past.");
+  }
+  return {
+    fullName: requireValue(body.fullName, "Full name", 160),
+    dateOfBirth: body.dateOfBirth,
+    placeOfBirth: requireValue(body.placeOfBirth, "Place of birth", 120),
+    gender: requireValue(body.gender, "Gender", 40),
+    phone: requireValue(body.phone, "Phone number", 40),
+    region: requireValue(body.region, "Region", 80),
+    nationality: requireValue(body.nationality || "Cameroonian", "Nationality", 80),
+    motherName: typeof body.motherName === "string" ? body.motherName.trim().slice(0, 160) : "",
+    fatherName: typeof body.fatherName === "string" ? body.fatherName.trim().slice(0, 160) : ""
+  };
+}
+
+// What staff do with an application, and why, as shown in the citizen's access history.
+const ACCESS_PURPOSES = {
+  "request.view": "Work through the applications waiting for review",
+  "document.read": "Check the documents sent with the application",
+  "request.claim": "Take responsibility for the application",
+  "request.forward": "Send the application to the responsible office",
+  "office.request_update": "Record the office's progress or decision",
+  "request.relay_update": "Pass the office's update on to the citizen"
+};
+const ACCESS_LIMIT = 200;
+const VIEW_LOG_INTERVAL = 24 * 60 * 60 * 1000;
+
+function readAnswers(service, body) {
+  const details = body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : {};
+  const location = typeof body.location === "string" && body.location.trim()
+    ? requireValue(body.location, "Location", 240)
+    : "Not specified";
+  if (["land_title", "location_permit"].includes(service.code) && location === "Not specified") {
+    throw httpError(400, "LOCATION_REQUIRED", "Provide the property or site location for this service.");
+  }
+  return { details, location };
+}
+
 function getFileExtension(mimeType) {
   return {
     "application/pdf": ".pdf",
@@ -138,12 +178,28 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
     if (!roles.includes(request.principal.role)) throw httpError(403, "FORBIDDEN", "You do not have permission to perform this action.");
   }
 
-  async function audit(request, action, resourceType, resourceId, outcome = "success", actorId = request.principal?.id || null) {
+  async function audit(request, action, resourceType, resourceId, outcome = "success", actorId = request.principal?.id || null, detail = null) {
     await pool.query(
-      `INSERT INTO audit_events (id, actor_id, action, resource_type, resource_id, outcome, request_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [randomUUID(), actorId, action, resourceType, resourceId || null, outcome, request.id]
+      `INSERT INTO audit_events (id, actor_id, action, resource_type, resource_id, outcome, request_id, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [randomUUID(), actorId, action, resourceType, resourceId || null, outcome, request.id, detail]
     );
+  }
+
+  // Staff queues show personal data and refresh often, so record one view per person and application each day.
+  async function auditViews(request, rows) {
+    const ids = [...new Set(rows.map((row) => row.id))];
+    if (!ids.length) return;
+    const placeholders = ids.map((_id, index) => `$${index + 3}`).join(", ");
+    const recent = await pool.query(
+      `SELECT resource_id FROM audit_events
+       WHERE action = 'request.view' AND actor_id = $1 AND created_at > $2 AND resource_id IN (${placeholders})`,
+      [request.principal.id, new Date(Date.now() - VIEW_LOG_INTERVAL), ...ids]
+    );
+    const seen = new Set(recent.rows.map((row) => row.resource_id));
+    for (const id of ids) {
+      if (!seen.has(id)) await audit(request, "request.view", "service_request", id);
+    }
   }
 
   async function getRequest(requestId) {
@@ -261,13 +317,7 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
     const body = request.body || {};
     const service = getService(body.serviceCode);
     if (!service) throw httpError(400, "INVALID_SERVICE", "Choose a service from the service catalogue.");
-    const details = body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : {};
-    const location = typeof body.location === "string" && body.location.trim()
-      ? requireValue(body.location, "Location", 240)
-      : "Not specified";
-    if (["land_title", "location_permit"].includes(service.code) && location === "Not specified") {
-      throw httpError(400, "LOCATION_REQUIRED", "Provide the property or site location for this service.");
-    }
+    const { details, location } = readAnswers(service, body);
     const result = await pool.query(
       `INSERT INTO service_requests (id, citizen_id, service_code, location, details)
        VALUES ($1, $2, $3, $4, $5)
@@ -323,6 +373,22 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
     };
   });
 
+  app.patch("/v1/requests/:id", async (request) => {
+    authorize(request, ["citizen"]);
+    const row = await getRequest(request.params.id);
+    if (row.citizen_id !== request.principal.id) throw httpError(404, "NOT_FOUND", "Request was not found.");
+    const { details, location } = readAnswers(getService(row.service_code), request.body || {});
+    // The status is part of the update, so a draft submitted in the meantime is left alone.
+    const result = await pool.query(
+      `UPDATE service_requests SET location = $1, details = $2, updated_at = now()
+       WHERE id = $3 AND status = 'draft' RETURNING id, location, details`,
+      [location, JSON.stringify(details), row.id]
+    );
+    if (!result.rows[0]) throw httpError(409, "REQUEST_NOT_EDITABLE", "Only a draft can be changed.");
+    await audit(request, "request.update", "service_request", row.id);
+    return { request: result.rows[0] };
+  });
+
   app.post("/v1/requests/:id/documents", async (request, reply) => {
     authorize(request, ["citizen"]);
     const row = await getRequest(request.params.id);
@@ -348,13 +414,23 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
       .slice(0, 180) || "upload";
     let replacedStorageKey;
     let uploadedDocument;
+    const client = await pool.connect().catch(async (error) => {
+      await fs.unlink(filePath).catch((unlinkError) => request.log.error({ err: unlinkError }, "Could not remove failed upload"));
+      throw error;
+    });
     try {
-      const previous = await pool.query(
+      await client.query("BEGIN");
+      // The file can take a while to arrive, so check again that the request is still editable.
+      const current = await client.query("SELECT status FROM service_requests WHERE id = $1 FOR UPDATE", [row.id]);
+      if (!["draft", "requires_information"].includes(current.rows[0]?.status)) {
+        throw httpError(409, "REQUEST_NOT_EDITABLE", "This request can no longer be edited.");
+      }
+      const previous = await client.query(
         "SELECT storage_key FROM request_documents WHERE request_id = $1 AND document_type = $2",
         [row.id, documentType]
       );
       replacedStorageKey = previous.rows[0]?.storage_key;
-      const result = await pool.query(
+      const result = await client.query(
         `INSERT INTO request_documents (id, request_id, owner_id, document_type, original_name, storage_key, mime_type, byte_size)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (request_id, document_type) DO UPDATE SET
@@ -366,13 +442,17 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
          RETURNING id, document_type, original_name, mime_type, byte_size, created_at`,
         [randomUUID(), row.id, request.principal.id, documentType, originalName, storageKey, mimeType, buffer.length]
       );
-      if (replacedStorageKey) {
-        await fs.unlink(path.join(uploads, replacedStorageKey)).catch((unlinkError) => request.log.error({ err: unlinkError }, "Could not remove replaced upload"));
-      }
+      await client.query("COMMIT");
       uploadedDocument = publicDocument(result.rows[0]);
     } catch (error) {
+      await client.query("ROLLBACK").catch((rollbackError) => request.log.error({ err: rollbackError }, "Could not roll back upload"));
       await fs.unlink(filePath).catch((unlinkError) => request.log.error({ err: unlinkError }, "Could not remove failed upload"));
       throw error;
+    } finally {
+      client.release();
+    }
+    if (replacedStorageKey) {
+      await fs.unlink(path.join(uploads, replacedStorageKey)).catch((unlinkError) => request.log.error({ err: unlinkError }, "Could not remove replaced upload"));
     }
     await audit(request, "document.upload", "service_request", row.id);
     reply.code(201).send({ document: uploadedDocument });
@@ -499,6 +579,7 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
        ORDER BY r.created_at`,
       [request.principal.id]
     );
+    await auditViews(request, result.rows);
     const [documents, updates, officeTasks] = await Promise.all([
       documentsByRequest(result.rows),
       updatesByRequest(result.rows, "agent"),
@@ -619,6 +700,7 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
        ORDER BY r.created_at, t.stage`,
       [request.principal.role === "admin" ? (request.query.officeCode || "") : request.principal.office_code]
     );
+    await auditViews(request, result.rows);
     const documents = await documentsByRequest(result.rows);
     return { requests: result.rows.map((row) => ({ ...row, documents: documents.get(row.id) || [] })) };
   });
@@ -796,7 +878,7 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
       document.office_codes = task.rows.length ? [principal.office_code] : [];
     }
     if (!canAccessDocument(principal, document)) throw httpError(404, "NOT_FOUND", "Document was not found.");
-    await audit(request, "document.read", "service_request", request.params.id);
+    await audit(request, "document.read", "service_request", request.params.id, "success", principal.id, document.document_type);
     reply.header("Content-Type", document.mime_type);
     reply.header("Content-Disposition", `attachment; filename="${document.original_name.replace(/["\\]/g, "_")}"`);
     reply.header("X-Content-Type-Options", "nosniff");

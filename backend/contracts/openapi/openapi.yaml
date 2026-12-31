@@ -117,6 +117,64 @@ paths:
       summary: Get the authenticated user profile
       responses:
         "200": { description: Current user's profile }
+    patch:
+      summary: Update the authenticated citizen's profile
+      description: >-
+        Send the whole profile. Email, role and password cannot be changed here. Only phone and region
+        can change while an application is submitted and not yet approved or rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, dateOfBirth, placeOfBirth, gender, phone, region]
+              properties:
+                fullName: { type: string, maxLength: 160 }
+                dateOfBirth: { type: string, format: date }
+                placeOfBirth: { type: string, maxLength: 120 }
+                gender: { type: string, maxLength: 40 }
+                phone: { type: string, maxLength: 40 }
+                region: { type: string, maxLength: 80 }
+                nationality: { type: string, maxLength: 80, default: Cameroonian }
+                motherName: { type: string, maxLength: 160 }
+                fatherName: { type: string, maxLength: 160 }
+      responses:
+        "200": { description: Updated profile }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { description: Citizen role required }
+        "409": { description: Identity details are locked while an application is being processed }
+  /v1/me/access:
+    get:
+      summary: List staff access to the authenticated citizen's applications
+      description: >-
+        Newest first, at most 200 entries. Names the role and office, never the staff member.
+        Seeing an application in a work queue is recorded once per staff member each day.
+      responses:
+        "200":
+          description: Access history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access, truncated]
+                properties:
+                  truncated: { type: boolean, description: Older entries exist but are not included }
+                  access:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        action: { type: string }
+                        role: { type: string, enum: [agent, office, admin] }
+                        office: { type: [string, "null"] }
+                        document: { type: [string, "null"], description: Label of the opened document }
+                        purpose: { type: string }
+                        requestId: { type: string, format: uuid }
+                        serviceName: { type: string }
+                        createdAt: { type: string, format: date-time }
+        "403": { description: Citizen role required }
   /v1/admin/offices:
     post:
       summary: Add an office/site
@@ -188,6 +246,27 @@ paths:
       responses:
         "200": { description: Request and public update timeline }
         "404": { description: Not found }
+    patch:
+      summary: Replace the answers and location of a citizen's own draft
+      parameters:
+        - $ref: "#/components/parameters/requestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                location:
+                  type: string
+                  maxLength: 240
+                  description: Required for land-title and location-permit applications.
+                details: { type: object }
+      responses:
+        "200": { description: Draft updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { description: Not found }
+        "409": { description: The request is no longer a draft }
   /v1/requests/{requestId}/documents:
     post:
       summary: Upload or replace a draft document
