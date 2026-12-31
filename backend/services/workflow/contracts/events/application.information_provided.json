@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/application.information_provided",
+  "title": "application.information_provided",
+  "description": "Consumed by M2 from M1. Citizen has replied to an information request; resumes the waiting task.",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "application.information_provided" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["taskId"],
+      "properties": {
+        "taskId": { "type": "string", "format": "uuid", "description": "The awaiting_information task this reply addresses." }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

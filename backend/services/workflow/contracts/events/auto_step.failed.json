@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/auto_step.failed",
+  "title": "auto_step.failed",
+  "description": "Emitted after all retry attempts for an auto step are exhausted.",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "auto_step.failed" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["stepKey","action","attempts","lastError"],
+      "properties": {
+        "stepKey":    { "type": "string" },
+        "action":     { "type": "string", "enum": ["data_fetch","rule_check","fee_check"] },
+        "attempts":   { "type": "integer", "minimum": 1 },
+        "lastError":  { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

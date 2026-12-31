@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://papertrail.local/contracts/events/task.escalated",
+  "title": "task.escalated",
+  "description": "Emitted when a task reaches 100% of its allowed SLA time and is escalated to a supervisor.",
+  "type": "object",
+  "required": ["eventId","type","occurredAt","correlationId","applicationId","instanceId","payload"],
+  "properties": {
+    "eventId":       { "type": "string", "format": "uuid" },
+    "type":          { "type": "string", "const": "task.escalated" },
+    "occurredAt":    { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string", "format": "uuid" },
+    "applicationId": { "type": "string", "format": "uuid" },
+    "instanceId":    { "type": "string", "format": "uuid" },
+    "payload": {
+      "type": "object",
+      "required": ["taskId","role","officeId","supervisorTaskId"],
+      "properties": {
+        "taskId":         { "type": "string", "format": "uuid" },
+        "role":           { "type": "string" },
+        "officeId":       { "type": "string", "format": "uuid" },
+        "supervisorTaskId": { "type": "string", "format": "uuid" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
