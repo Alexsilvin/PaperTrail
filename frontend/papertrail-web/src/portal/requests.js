@@ -1,4 +1,4 @@
-import { API_BASE } from '../api.js';
+import { apiFetch } from './client.js';
 
 export const MAX_FILE_BYTES = 12 * 1024 * 1024;
 export const FILE_TYPES = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
@@ -59,9 +59,8 @@ export function fileProblem(file) {
   return '';
 }
 
-export async function openDocument(token, requestId, documentId) {
-  const response = await fetch(`${API_BASE}/v1/requests/${requestId}/documents/${documentId}`, { headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok) throw new Error('Unable to open document.');
+export async function openDocument(requestId, documentId) {
+  const response = await apiFetch(`/v1/requests/${requestId}/documents/${documentId}`);
   const url = URL.createObjectURL(await response.blob());
   window.open(url, '_blank', 'noopener');
   setTimeout(() => URL.revokeObjectURL(url), 60000);

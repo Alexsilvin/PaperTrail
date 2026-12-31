@@ -90,6 +90,24 @@ function detectMimeType(buffer) {
   return null;
 }
 
+function publicUser(user) {
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    officeCode: user.office_code || null,
+    fullName: user.full_name,
+    dateOfBirth: user.date_of_birth,
+    placeOfBirth: user.place_of_birth,
+    gender: user.gender,
+    phone: user.phone,
+    region: user.region,
+    nationality: user.nationality || "Cameroonian",
+    motherName: user.mother_name || "",
+    fatherName: user.father_name || ""
+  };
+}
+
 function publicDocument(document) {
   return {
     id: document.id,
@@ -127,9 +145,11 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
   await app.register(helmet);
   // Accounts and sessions live in the auth-service. The gateway forwards these paths so clients only need one address.
   const authUpstream = process.env.AUTH_SERVICE_URL || "http://localhost:8081";
-  for (const prefix of ["/v1/auth", "/v1/me", "/v1/admin/users"]) {
+  for (const prefix of ["/v1/auth", "/v1/admin/users"]) {
     await app.register(httpProxy, { upstream: authUpstream, prefix, rewritePrefix: prefix, http2: false });
   }
+  // Only reading the account is forwarded: PATCH /v1/me and /v1/me/access need the applications stored here.
+  await app.register(httpProxy, { upstream: authUpstream, prefix: "/v1/me", rewritePrefix: "/v1/me", http2: false, httpMethods: ["GET"] });
 
   await app.register(multipart, {
     limits: { fileSize: MAX_FILE_SIZE, files: 1, fields: 4 }
@@ -288,6 +308,69 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
       [serviceCode || null]
     );
     return { offices: result.rows };
+  });
+
+  app.get("/v1/me/access", async (request) => {
+    authorize(request, ["citizen"]);
+    const actions = Object.keys(ACCESS_PURPOSES);
+    const result = await pool.query(
+      `SELECT e.id, e.action, e.detail, e.created_at, u.role, o.name AS office_name, r.id AS request_id, r.service_code
+       FROM audit_events e
+       JOIN service_requests r ON r.id = e.resource_id
+       JOIN users u ON u.id = e.actor_id
+       LEFT JOIN offices o ON o.code = u.office_code
+       WHERE r.citizen_id = $1 AND u.role <> 'citizen' AND e.outcome = 'success'
+         AND e.action IN (${actions.map((_action, index) => `$${index + 2}`).join(", ")})
+       ORDER BY e.created_at DESC
+       LIMIT ${ACCESS_LIMIT + 1}`,
+      [request.principal.id, ...actions]
+    );
+    const access = result.rows.slice(0, ACCESS_LIMIT).map((row) => {
+      const service = getService(row.service_code);
+      const documents = service ? [...service.requiredDocuments, ...service.optionalDocuments] : [];
+      return {
+        id: row.id,
+        action: row.action,
+        role: row.role,
+        office: row.office_name || null,
+        document: row.detail ? documents.find((item) => item.type === row.detail)?.label || row.detail : null,
+        purpose: ACCESS_PURPOSES[row.action],
+        requestId: row.request_id,
+        serviceName: service?.name || row.service_code,
+        createdAt: row.created_at
+      };
+    });
+    return { access, truncated: result.rows.length > ACCESS_LIMIT };
+  });
+
+  app.patch("/v1/me", async (request) => {
+    authorize(request, ["citizen"]);
+    const profile = readProfile(request.body || {});
+    const identity = [profile.fullName, profile.dateOfBirth, profile.placeOfBirth, profile.gender, profile.nationality, profile.motherName, profile.fatherName];
+    // Staff see the live profile, so identity details must not change under an application they are processing.
+    const unchanged = await pool.query(
+      `SELECT id FROM users WHERE id = $1 AND full_name = $2 AND date_of_birth = $3::date AND place_of_birth = $4
+         AND gender = $5 AND nationality = $6 AND COALESCE(mother_name, '') = $7 AND COALESCE(father_name, '') = $8`,
+      [request.principal.id, ...identity]
+    );
+    if (!unchanged.rows[0]) {
+      const open = await pool.query(
+        "SELECT id FROM service_requests WHERE citizen_id = $1 AND status NOT IN ('draft', 'approved', 'rejected') LIMIT 1",
+        [request.principal.id]
+      );
+      if (open.rows[0]) {
+        throw httpError(409, "PROFILE_LOCKED", "Identity details cannot change while an application is being processed. You can still update your phone number and region.");
+      }
+    }
+    const result = await pool.query(
+      `UPDATE users SET full_name = $2, date_of_birth = $3, place_of_birth = $4, gender = $5, nationality = $6,
+         mother_name = $7, father_name = $8, phone = $9, region = $10
+       WHERE id = $1
+       RETURNING id, email, role, office_code, full_name, date_of_birth, place_of_birth, gender, phone, region, nationality, mother_name, father_name`,
+      [request.principal.id, ...identity, profile.phone, profile.region]
+    );
+    await audit(request, "account.update", "user", request.principal.id);
+    return { user: publicUser(result.rows[0]) };
   });
 
   app.post("/v1/admin/offices", async (request, reply) => {

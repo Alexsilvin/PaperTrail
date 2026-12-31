@@ -53,7 +53,7 @@ async function send(method, path, body) {
 
 // Several calls can hit an expired access token together; they share one refresh.
 let refreshing = null;
-function refreshSession() {
+export function refreshSession() {
   const refreshToken = tokenStore.getRefresh();
   if (!refreshToken) return Promise.resolve(false);
   refreshing ||= send('POST', '/v1/auth/refresh', { refreshToken })

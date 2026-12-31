@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { api } from '../api.js';
+import { api } from './client.js';
 import Icon from '../components/Icon.jsx';
 import { Land } from '../components/Motion.jsx';
 import { Answers, PageHead, Status, Track } from './Parts.jsx';
@@ -16,7 +16,7 @@ const FILTERS = [
   { key: 'draft', label: 'Draft', match: (request) => request.status === 'draft' },
 ];
 
-export default function Applications({ token, services, requests, offices, refresh, tell }) {
+export default function Applications({ services, requests, offices, refresh, tell }) {
   const { id } = useParams();
   const sent = Boolean(useLocation().state?.sent);
   const [filter, setFilter] = useState('all');
@@ -56,7 +56,7 @@ export default function Applications({ token, services, requests, offices, refre
             ))}
             {!shown.length && <li className="empty-state">Nothing matches this filter.</li>}
           </ul>
-          {selected ? <Dossier key={selected.id} request={selected} sent={sent} service={services.find((service) => service.code === selected.service_code)} offices={offices} token={token} refresh={refresh} tell={tell} />
+          {selected ? <Dossier key={selected.id} request={selected} sent={sent} service={services.find((service) => service.code === selected.service_code)} offices={offices} refresh={refresh} tell={tell} />
             : id && <div className="empty-state">This application was not found.</div>}
         </div>
       )}
@@ -64,7 +64,7 @@ export default function Applications({ token, services, requests, offices, refre
   );
 }
 
-function Dossier({ request, sent, service, offices, token, refresh, tell }) {
+function Dossier({ request, sent, service, offices, refresh, tell }) {
   const updates = [...request.updates].reverse();
   const draft = request.status === 'draft';
   return (
@@ -98,14 +98,14 @@ function Dossier({ request, sent, service, offices, token, refresh, tell }) {
         </section>
       )}
 
-      {request.status === 'requires_information' && <Reply request={request} service={service} token={token} refresh={refresh} tell={tell} />}
+      {request.status === 'requires_information' && <Reply request={request} service={service} refresh={refresh} tell={tell} />}
 
       <details>
         <summary><Icon name="chevron" size={18} />Your answers and documents</summary>
         <Answers items={answersFor(request.service_code, request.details)} />
         <ul className="dossier__files">
           {request.documents.map((document) => (
-            <li key={document.id}><Icon name="file" size={18} /><button type="button" className="text-button" onClick={() => openDocument(token, request.id, document.id).catch((error) => tell('error', error.message))}>{document.name}</button></li>
+            <li key={document.id}><Icon name="file" size={18} /><button type="button" className="text-button" onClick={() => openDocument(request.id, document.id).catch((error) => tell('error', error.message))}>{document.name}</button></li>
           ))}
         </ul>
         <p className="fine-print">Full request ID: <code>{request.id}</code></p>
@@ -114,7 +114,7 @@ function Dossier({ request, sent, service, offices, token, refresh, tell }) {
   );
 }
 
-function Reply({ request, service, token, refresh, tell }) {
+function Reply({ request, service, refresh, tell }) {
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState(null);
   const documents = [...(service?.requiredDocuments || []), ...(service?.optionalDocuments || [])];
@@ -136,9 +136,9 @@ function Reply({ request, service, token, refresh, tell }) {
       if (file) {
         const body = new FormData();
         body.append('file', file);
-        await api(`/v1/requests/${request.id}/documents?type=${encodeURIComponent(form.get('type'))}`, { token, method: 'POST', body });
+        await api(`/v1/requests/${request.id}/documents?type=${encodeURIComponent(form.get('type'))}`, { method: 'POST', body });
       }
-      await api(`/v1/requests/${request.id}/respond`, { token, method: 'POST', body: JSON.stringify({ message: form.get('message') }) });
+      await api(`/v1/requests/${request.id}/respond`, { method: 'POST', body: JSON.stringify({ message: form.get('message') }) });
       await refresh();
       tell('success', 'Your reply was sent to the agent.');
     } catch (error) {

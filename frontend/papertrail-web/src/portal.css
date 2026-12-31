@@ -379,9 +379,3 @@
     .staff-card-head { flex-direction: column; }
   }
 }
-
-/* The portal's own test sign-in and sign-up (src/portal/SignIn.jsx, SignUp.jsx). */
-.portal-auth .afld select { width: 100%; height: 50px; padding: 0 12px; background: #fff; border: 1px solid var(--linen-400); border-radius: 3px; font: 400 15px/24px var(--sans); }
-.portal-auth .afld select[aria-invalid='true'] { border-color: var(--red); }
-.portal-auth .auth__options button { font: 400 13px/20px var(--sans); color: var(--blue); padding: 8px 0; }
-.portal-auth .btn:disabled { opacity: 0.6; cursor: not-allowed; }

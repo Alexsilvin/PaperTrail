@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { api } from '../api.js';
+import { api } from './client.js';
 import Icon from '../components/Icon.jsx';
 import { EvidenceRow } from './Parts.jsx';
 import { SERVICE_FORMS } from './serviceForms.js';
 import { fileProblem, openDocument, shortId, toDateInput } from './requests.js';
 
-function uploadFile(token, requestId, type, file) {
+function uploadFile(requestId, type, file) {
   const body = new FormData();
   body.append('file', file);
-  return api(`/v1/requests/${requestId}/documents?type=${encodeURIComponent(type)}`, { token, method: 'POST', body });
+  return api(`/v1/requests/${requestId}/documents?type=${encodeURIComponent(type)}`, { method: 'POST', body });
 }
 
 const missingFrom = (service, documents) => service.requiredDocuments.filter((document) => !documents[document.type]);
@@ -24,7 +24,7 @@ function readAnswers(element, form) {
 const isSubmitting = (event) => event.nativeEvent.submitter?.value === 'submit';
 
 /** New application: nothing is stored until the citizen saves the draft or submits. */
-export function NewApplication({ user, token, services, refresh, tell }) {
+export function NewApplication({ user, services, refresh, tell }) {
   const { code } = useParams();
   const navigate = useNavigate();
   const [files, setFiles] = useState({});
@@ -50,10 +50,10 @@ export function NewApplication({ user, token, services, refresh, tell }) {
     tell();
     let id;
     try {
-      const created = await api('/v1/requests', { token, method: 'POST', body: JSON.stringify({ serviceCode: code, ...answers }) });
+      const created = await api('/v1/requests', { method: 'POST', body: JSON.stringify({ serviceCode: code, ...answers }) });
       id = created.request.id;
-      for (const [type, file] of Object.entries(files)) await uploadFile(token, id, type, file);
-      if (submitting) await api(`/v1/requests/${id}/submit`, { token, method: 'POST' });
+      for (const [type, file] of Object.entries(files)) await uploadFile(id, type, file);
+      if (submitting) await api(`/v1/requests/${id}/submit`, { method: 'POST' });
       await refresh();
       const next = submitting ? `/app/applications/${id}` : `/app/drafts/${id}`;
       tell('success', submitting ? `Application submitted. Your request ID is ${shortId(id)}.` : 'Draft saved.', next);
@@ -83,7 +83,7 @@ export function NewApplication({ user, token, services, refresh, tell }) {
 }
 
 /** Saved draft: documents are stored as soon as they are chosen, answers when the citizen saves or submits. */
-export function DraftApplication({ token, services, requests, refresh, tell }) {
+export function DraftApplication({ services, requests, refresh, tell }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -111,7 +111,7 @@ export function DraftApplication({ token, services, requests, refresh, tell }) {
   function pick(type, file) {
     const problem = fileProblem(file);
     if (problem) return tell('error', problem);
-    return run(() => uploadFile(token, id, type, file), `${file.name} uploaded.`);
+    return run(() => uploadFile(id, type, file), `${file.name} uploaded.`);
   }
 
   async function save(event) {
@@ -125,13 +125,13 @@ export function DraftApplication({ token, services, requests, refresh, tell }) {
     const asked = new Set([...form.identity, ...form.fields].map((field) => field.name));
     const other = Object.fromEntries(Object.entries(request.details || {}).filter(([name]) => !asked.has(name)));
     const body = JSON.stringify({ details: { ...other, ...details }, location });
-    if (!submitting) return run(() => api(`/v1/requests/${id}`, { token, method: 'PATCH', body }), 'Draft saved.');
+    if (!submitting) return run(() => api(`/v1/requests/${id}`, { method: 'PATCH', body }), 'Draft saved.');
 
     setBusy(true);
     tell();
     try {
-      await api(`/v1/requests/${id}`, { token, method: 'PATCH', body });
-      await api(`/v1/requests/${id}/submit`, { token, method: 'POST' });
+      await api(`/v1/requests/${id}`, { method: 'PATCH', body });
+      await api(`/v1/requests/${id}/submit`, { method: 'POST' });
       tell('success', `Application submitted. Your request ID is ${shortId(id)}.`, `/app/applications/${id}`);
       navigate(`/app/applications/${id}`, { replace: true, state: { sent: true } });
       await refresh();
@@ -151,8 +151,8 @@ export function DraftApplication({ token, services, requests, refresh, tell }) {
           stored
           busy={busy}
           onPick={pick}
-          onOpen={(type) => openDocument(token, id, documents[type].id).catch((error) => tell('error', error.message))}
-          onRemove={(type) => run(() => api(`/v1/requests/${id}/documents/${documents[type].id}`, { token, method: 'DELETE' }), 'Document removed.')}
+          onOpen={(type) => openDocument(id, documents[type].id).catch((error) => tell('error', error.message))}
+          onRemove={(type) => run(() => api(`/v1/requests/${id}/documents/${documents[type].id}`, { method: 'DELETE' }), 'Document removed.')}
         />
         <Actions busy={busy} note="Documents are saved as you add them. Save the draft to keep changes to your answers." />
       </form>

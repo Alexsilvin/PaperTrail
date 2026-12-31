@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useMatch, useSearchParams } from 'react-router-dom';
-import { SIGN_IN_PATH, api, clearSession, getSession, saveSession } from '../api.js';
+import { tokenStore } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import Icon from '../components/Icon.jsx';
 import AccessHistory from '../portal/AccessHistory.jsx';
 import Applications from '../portal/Applications.jsx';
+import { api } from '../portal/client.js';
 import Dashboard from '../portal/Dashboard.jsx';
 import { DraftApplication, NewApplication } from '../portal/Intake.jsx';
 import Profile from '../portal/Profile.jsx';
@@ -16,14 +18,12 @@ import '../portal.css';
 export default function Portal() {
   const [searchParams] = useSearchParams();
   const { pathname } = useLocation();
-  const [session, setSession] = useState(getSession);
+  const { user, ready, accept, signOut: endSession } = useAuth();
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [message, setMessage] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const token = session?.token;
-  const user = session?.user;
   const isAgent = user?.role === 'agent' || user?.role === 'admin';
 
   /** Show a message on one page only; call it with no arguments to clear the message. */
@@ -34,30 +34,28 @@ export default function Portal() {
   async function refresh() {
     try {
       const queue = user.role === 'citizen' ? '/v1/requests' : isAgent ? '/v1/agent/requests' : '/v1/office/requests';
-      const [services, office, result] = await Promise.all([api('/v1/services'), api('/v1/offices'), api(queue, { token })]);
+      const [services, office, result] = await Promise.all([api('/v1/services'), api('/v1/offices'), api(queue)]);
       setData({ services, offices: office.offices, requests: result.requests });
       setLoadError('');
     } catch (error) {
-      setLoadError(error.message);
+      if (error.status === 401) signOut();
+      else setLoadError(error.message);
     }
   }
 
   useEffect(() => {
-    if (!token) return undefined;
+    if (!user) return undefined;
     refresh();
     const timer = window.setInterval(refresh, 30000);
     return () => window.clearInterval(timer);
-  }, [token, user?.role]);
+  }, [user?.id]);
 
   function updateUser(changed) {
-    const next = { token, user: changed };
-    saveSession(next);
-    setSession(next);
+    accept({ token: tokenStore.get(), refreshToken: tokenStore.getRefresh(), user: changed });
   }
 
   function signOut() {
-    clearSession();
-    setSession(null);
+    endSession();
     setData(null);
   }
 
@@ -65,7 +63,7 @@ export default function Portal() {
     setBusy(true);
     tell();
     try {
-      await api(path, { token, method, body: JSON.stringify(body) });
+      await api(path, { method, body: JSON.stringify(body) });
       await refresh();
       tell('success', 'Request updated.');
     } catch (error) {
@@ -79,10 +77,10 @@ export default function Portal() {
     setBusy(true);
     tell();
     try {
-      const result = await api(`/v1/agent/requests/${requestId}/office-updates`, { token });
+      const result = await api(`/v1/agent/requests/${requestId}/office-updates`);
       const unrelayed = result.updates.filter((item) => !item.relayedAt);
       for (const update of unrelayed) {
-        await api(`/v1/agent/requests/${requestId}/relay`, { token, method: 'POST', body: JSON.stringify({ officeUpdateId: update.id }) });
+        await api(`/v1/agent/requests/${requestId}/relay`, { method: 'POST', body: JSON.stringify({ officeUpdateId: update.id }) });
       }
       tell('success', unrelayed.length ? 'Office updates sent to the citizen.' : 'There are no new office updates to relay.');
     } catch (error) {
@@ -93,14 +91,15 @@ export default function Portal() {
     }
   }
 
-  if (!token || !user) return <Navigate to={{ pathname: SIGN_IN_PATH, search: searchParams.toString() }} replace />;
+  if (!ready) return <div className="portal"><p className="loading">Loading…</p></div>;
+  if (!user) return <Navigate to="/signin" replace />;
 
   // Open the service the citizen picked on the public site.
   const chosen = searchParams.get('service');
   if (user.role === 'citizen' && chosen) return <Navigate to={SERVICE_FORMS[chosen] ? `/app/services/${chosen}` : '/app/services'} replace />;
 
   const alert = loadError ? { type: 'error', text: loadError } : message?.page === pathname ? message : null;
-  const shared = { user, token, refresh, tell, updateUser, ...data };
+  const shared = { user, refresh, tell, updateUser, ...data };
   const waiting = user.role === 'citizen' ? (data?.requests || []).filter((request) => request.status === 'requires_information').length : 0;
 
   return (
@@ -118,7 +117,7 @@ export default function Portal() {
         <div aria-live="polite">{alert && <div className={`message ${alert.type}`} role={alert.type === 'error' ? 'alert' : undefined}>{alert.text}</div>}</div>
 
         {user.role !== 'citizen' ? (
-          <main id="main"><StaffConsole user={user} queue={data?.requests || []} offices={data?.offices || []} token={token} busy={busy} onRefresh={refresh} onAction={staffAction} onRelay={relayOfficeUpdates} /></main>
+          <main id="main"><StaffConsole user={user} queue={data?.requests || []} offices={data?.offices || []} busy={busy} onRefresh={refresh} onAction={staffAction} onRelay={relayOfficeUpdates} /></main>
         ) : (
           <div className="desk">
             <SideNav count={data?.requests.length || 0} />

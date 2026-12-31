@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api.js';
+import { api } from './client.js';
 import Icon from '../components/Icon.jsx';
 import { PageHead } from './Parts.jsx';
 import { formatDate, formatDateTime, shortId } from './requests.js';
@@ -16,7 +16,7 @@ const ACTIONS = {
   'request.relay_update': () => 'Sent you an office update',
 };
 
-export default function AccessHistory({ token }) {
+export default function AccessHistory() {
   const [history, setHistory] = useState(null);
   const [error, setError] = useState('');
   const [onlyDocuments, setOnlyDocuments] = useState(false);
@@ -25,11 +25,11 @@ export default function AccessHistory({ token }) {
   useEffect(() => {
     let current = true;
     setError('');
-    api('/v1/me/access', { token })
+    api('/v1/me/access')
       .then((result) => { if (current) setHistory(result); })
       .catch((problem) => { if (current) setError(problem.message); });
     return () => { current = false; };
-  }, [token, attempt]);
+  }, [attempt]);
 
   const all = history?.access || [];
   const documents = all.filter((entry) => entry.action === 'document.read');

@@ -3,16 +3,16 @@ import { Answers } from "./Parts.jsx";
 import { formatDate, openDocument } from "./requests.js";
 import { answersFor } from "./serviceForms.js";
 
-export default function StaffConsole({ user, queue, token, busy, onRefresh, onAction, onRelay, offices }) {
+export default function StaffConsole({ user, queue, busy, onRefresh, onAction, onRelay, offices }) {
   const isAgent = user.role === "agent" || user.role === "admin";
   return <section className="section-block">
     <div className="section-title"><div><p className="eyebrow">{isAgent ? "Agent work queue" : "Office review queue"}</p><h1>{isAgent ? "Application intake" : "Requests routed to your office"}</h1></div><button className="quiet" onClick={onRefresh}>Refresh</button></div>
     <p className="guidance">Applicant documents contain sensitive personal data. Open only what you need to process an assigned request.</p>
-    {queue.length ? <div className="staff-list">{queue.map((item) => <StaffRequest key={item.id} item={item} isAgent={isAgent} token={token} busy={busy} onAction={onAction} onRelay={onRelay} offices={offices} />)}</div> : <div className="empty-state">No requests are waiting for your role.</div>}
+    {queue.length ? <div className="staff-list">{queue.map((item) => <StaffRequest key={item.id} item={item} isAgent={isAgent} busy={busy} onAction={onAction} onRelay={onRelay} offices={offices} />)}</div> : <div className="empty-state">No requests are waiting for your role.</div>}
   </section>;
 }
 
-function StaffRequest({ item, isAgent, token, busy, onAction, onRelay, offices }) {
+function StaffRequest({ item, isAgent, busy, onAction, onRelay, offices }) {
   const [officeStatus, setOfficeStatus] = useState("in_progress");
   const [officeMessage, setOfficeMessage] = useState("");
   const [eta, setEta] = useState("");
@@ -37,7 +37,7 @@ function StaffRequest({ item, isAgent, token, busy, onAction, onRelay, offices }
       <strong>Current office route</strong>
       {item.office_tasks.map((task) => <span key={task.office_code}>Stage {task.stage}: {task.office_code} · {labelStatus(task.status)}</span>)}
     </div>}
-    <div className="staff-docs"><strong>Documents</strong>{(item.documents || []).map((doc) => <button key={doc.id} className="text-button" onClick={() => openDocument(token, item.id, doc.id).catch((error) => window.alert(error.message))}>{doc.name} ({doc.type})</button>)}</div>
+    <div className="staff-docs"><strong>Documents</strong>{(item.documents || []).map((doc) => <button key={doc.id} className="text-button" onClick={() => openDocument(item.id, doc.id).catch((error) => window.alert(error.message))}>{doc.name} ({doc.type})</button>)}</div>
     {isAgent && !claimed && <button className="primary" disabled={busy} onClick={() => onAction(`/v1/agent/requests/${item.id}/claim`)}>Claim request</button>}
     {isAgent && claimed && item.status === "claimed" && <form className="form-grid office-form" onSubmit={(event) => {
       event.preventDefault();

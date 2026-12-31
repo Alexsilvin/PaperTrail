@@ -35,4 +35,4 @@ For production, replace local file storage with private object storage, add malw
 
 ## Authentication
 
-Accounts and sessions are handled by the `auth-service`. This gateway forwards `/v1/auth/*`, `/v1/me` and `/v1/admin/users` to `AUTH_SERVICE_URL` (default `http://localhost:8081`) and checks the access tokens it issues with the shared `JWT_SECRET`. See `backend/services/auth-service/README.md`.
+Accounts and sessions are handled by the `auth-service`. This gateway forwards `/v1/auth/*`, `GET /v1/me` and `/v1/admin/users` to `AUTH_SERVICE_URL` (default `http://localhost:8081`) and checks the access tokens it issues with the shared `JWT_SECRET`. `PATCH /v1/me` and `GET /v1/me/access` stay here because they depend on the applications this service stores. See `backend/services/auth-service/README.md`.

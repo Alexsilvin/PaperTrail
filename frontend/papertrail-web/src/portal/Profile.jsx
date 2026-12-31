@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api.js';
+import { api } from './client.js';
 import Icon from '../components/Icon.jsx';
 import { GENDERS, REGIONS, isLocalPhone, localPhone } from '../profile.js';
 import { formatDate, isActive, toDateInput } from './requests.js';
 
-export default function Profile({ user, token, requests, updateUser, tell }) {
+export default function Profile({ user, requests, updateUser, tell }) {
   const [editing, setEditing] = useState(false);
   return (
     <article className="postcard">
@@ -15,7 +15,7 @@ export default function Profile({ user, token, requests, updateUser, tell }) {
           <div className="postage" aria-hidden="true"><span>PT</span><small>Self-entered</small></div>
         </header>
         {editing
-          ? <ProfileForm user={user} token={token} requests={requests} updateUser={updateUser} tell={tell} onClose={() => setEditing(false)} />
+          ? <ProfileForm user={user} requests={requests} updateUser={updateUser} tell={tell} onClose={() => setEditing(false)} />
           : <ProfileCard user={user} requests={requests} onEdit={() => { tell(); setEditing(true); }} />}
       </div>
     </article>
@@ -58,7 +58,7 @@ function ProfileCard({ user, requests, onEdit }) {
   );
 }
 
-function ProfileForm({ user, token, requests, updateUser, tell, onClose }) {
+function ProfileForm({ user, requests, updateUser, tell, onClose }) {
   const [busy, setBusy] = useState(false);
   const today = toDateInput(new Date().toISOString());
   // The API enforces this too: staff see these details while they process an application.
@@ -76,7 +76,7 @@ function ProfileForm({ user, token, requests, updateUser, tell, onClose }) {
     tell();
     try {
       // Locked fields are not part of the form data, so start from the current profile.
-      const result = await api('/v1/me', { token, method: 'PATCH', body: JSON.stringify({ ...user, dateOfBirth: toDateInput(user.dateOfBirth), ...entered }) });
+      const result = await api('/v1/me', { method: 'PATCH', body: JSON.stringify({ ...user, dateOfBirth: toDateInput(user.dateOfBirth), ...entered }) });
       updateUser(result.user);
       tell('success', 'Your profile was updated.');
       onClose();
