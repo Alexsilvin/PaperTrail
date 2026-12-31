@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Logo from '../components/Logo.jsx';
 import { navLinks } from '../data.js';
+import { useAuth } from '../auth.jsx';
 
 export default function Header() {
   const [open, setOpen] = useState(false);
+  const { user, signOut } = useAuth();
   return (
     <header className="nav">
       <a className="skip" href="#main">Skip to content</a>
@@ -17,8 +19,17 @@ export default function Header() {
         </nav>
         <div className="nav__actions">
           <span className="nav__lang">EN · FR</span>
-          <Link className="nav__signin" to="/signin">Sign in</Link>
-          <Link className="btn btn--ink btn--sm" to="/signup">Start an application</Link>
+          {user ? (
+            <>
+              <span className="nav__lang" title={user.email}>{user.fullName.split(' ')[0]}</span>
+              <button type="button" className="nav__signin" onClick={signOut}>Sign out</button>
+            </>
+          ) : (
+            <>
+              <Link className="nav__signin" to="/signin">Sign in</Link>
+              <Link className="btn btn--ink btn--sm" to="/signup">Start an application</Link>
+            </>
+          )}
         </div>
         <button type="button" className="nav__toggle" aria-expanded={open} aria-controls="nav-links" onClick={() => setOpen((o) => !o)}>
           {open ? 'Close' : 'Menu'}

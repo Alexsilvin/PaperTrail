@@ -1,3 +1,4 @@
+import http from "node:http";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -69,24 +70,8 @@ test("citizen request is routed through an agent and office-scoped review before
     jwtSecret: "integration-test-secret-with-at-least-32-characters"
   });
   try {
-    const registration = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      payload: {
-        fullName: "Citizen Test",
-        email: "citizen@example.test",
-        password: "CitizenPassword123",
-        passwordAcknowledged: true,
-        dateOfBirth: "1995-02-10",
-        placeOfBirth: "Douala",
-        gender: "Female",
-        phone: "699000000",
-        region: "Littoral",
-        motherName: "Parent One"
-      }
-    });
-    assert.equal(registration.statusCode, 201);
-    const citizen = registration.json();
+    // Accounts are created by the auth-service; the gateway only needs a valid token for an existing user.
+    const citizen = await insertStaff(pool, "citizen");
     const agent = await insertStaff(pool, "agent");
     const centreOffice = await insertStaff(pool, "office", "identity-office");
     const littoralOffice = await insertStaff(pool, "office", "identity-littoral");
@@ -280,22 +265,7 @@ test("citizen request is routed through an agent and office-scoped review before
     assert.equal(finalApproval.statusCode, 200);
     assert.equal(finalApproval.json().request.status, "approved");
 
-    const otherCitizen = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      payload: {
-        fullName: "Other Citizen",
-        email: "other@example.test",
-        password: "OtherPassword123",
-        passwordAcknowledged: true,
-        dateOfBirth: "1992-02-10",
-        placeOfBirth: "Bamenda",
-        gender: "Male",
-        phone: "677000000",
-        region: "North-West"
-      }
-    });
-    const otherToken = otherCitizen.json().token;
+    const otherToken = (await insertStaff(pool, "citizen")).token;
     const otherAccess = await app.inject({
       method: "GET",
       url: `/v1/requests/${requestId}`,
@@ -304,6 +274,43 @@ test("citizen request is routed through an agent and office-scoped review before
     assert.equal(otherAccess.statusCode, 404);
   } finally {
     await app.close();
+    await rm(storageDirectory, { recursive: true, force: true });
+  }
+});
+
+test("auth paths are forwarded to the auth-service and protected ones still need a token", async () => {
+  const pool = await createTestPool();
+  const storageDirectory = await mkdtemp(path.join(os.tmpdir(), "papertrail-api-test-"));
+  const seen = [];
+  const upstream = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      seen.push({ method: req.method, url: req.url, body, authorization: req.headers.authorization });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ from: "auth-service" }));
+    });
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  process.env.AUTH_SERVICE_URL = `http://127.0.0.1:${upstream.address().port}`;
+  const app = await buildApp({ pool, storageDirectory, jwtSecret: "integration-test-secret-with-at-least-32-characters" });
+  try {
+    const login = await app.inject({ method: "POST", url: "/v1/auth/login", payload: { email: "a@example.test", password: "x" } });
+    assert.equal(login.statusCode, 200);
+    assert.equal(login.json().from, "auth-service");
+    assert.equal(seen[0].url, "/v1/auth/login");
+    assert.deepEqual(JSON.parse(seen[0].body), { email: "a@example.test", password: "x" });
+
+    // /v1/me is forwarded only for a valid token; otherwise the gateway answers 401 itself.
+    assert.equal((await app.inject({ method: "GET", url: "/v1/me" })).statusCode, 401);
+    const citizen = await insertStaff(pool, "citizen");
+    const me = await app.inject({ method: "GET", url: "/v1/me", headers: { authorization: `Bearer ${citizen.token}` } });
+    assert.equal(me.statusCode, 200);
+    assert.equal(seen.at(-1).authorization, `Bearer ${citizen.token}`);
+  } finally {
+    delete process.env.AUTH_SERVICE_URL;
+    await app.close();
+    await new Promise((resolve) => upstream.close(resolve));
     await rm(storageDirectory, { recursive: true, force: true });
   }
 });

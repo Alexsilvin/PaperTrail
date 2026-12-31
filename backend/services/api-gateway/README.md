@@ -31,3 +31,7 @@ All authenticated endpoints use `Authorization: Bearer <JWT>`. See `backend/cont
 Passwords are scrypt-hashed and JWTs expire after eight hours. Office request queries and document downloads are scoped to the user's office code; citizens only see their own requests. Uploads are limited to PDF/JPEG/PNG and checked by file signature. Local uploaded files are stored under `UPLOAD_DIR` with restrictive file permissions.
 
 For production, replace local file storage with private object storage, add malware scanning, rate limiting, account recovery and verification, managed secrets, TLS, and office identity provisioning. Do not use real citizen records in this prototype.
+
+## Authentication
+
+Accounts and sessions are handled by the `auth-service`. This gateway forwards `/v1/auth/*`, `/v1/me` and `/v1/admin/users` to `AUTH_SERVICE_URL` (default `http://localhost:8081`) and checks the access tokens it issues with the shared `JWT_SECRET`. See `backend/services/auth-service/README.md`.
