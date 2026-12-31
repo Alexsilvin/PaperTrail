@@ -35,33 +35,6 @@ function validDate(value) {
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
-function readProfile(body) {
-  if (!validDate(body.dateOfBirth) || body.dateOfBirth >= new Date().toISOString().slice(0, 10)) {
-    throw httpError(400, "INVALID_DATE", "Enter a valid date of birth in the past.");
-  }
-  return {
-    fullName: requireValue(body.fullName, "Full name", 160),
-    dateOfBirth: body.dateOfBirth,
-    placeOfBirth: requireValue(body.placeOfBirth, "Place of birth", 120),
-    gender: requireValue(body.gender, "Gender", 40),
-    phone: requireValue(body.phone, "Phone number", 40),
-    region: requireValue(body.region, "Region", 80),
-    nationality: requireValue(body.nationality || "Cameroonian", "Nationality", 80),
-    motherName: typeof body.motherName === "string" ? body.motherName.trim().slice(0, 160) : "",
-    fatherName: typeof body.fatherName === "string" ? body.fatherName.trim().slice(0, 160) : ""
-  };
-}
-
-// What staff do with an application, and why, as shown in the citizen's access history.
-const ACCESS_PURPOSES = {
-  "request.view": "Work through the applications waiting for review",
-  "document.read": "Check the documents sent with the application",
-  "request.claim": "Take responsibility for the application",
-  "request.forward": "Send the application to the responsible office",
-  "office.request_update": "Record the office's progress or decision",
-  "request.relay_update": "Pass the office's update on to the citizen"
-};
-const ACCESS_LIMIT = 200;
 const VIEW_LOG_INTERVAL = 24 * 60 * 60 * 1000;
 
 function readAnswers(service, body) {
