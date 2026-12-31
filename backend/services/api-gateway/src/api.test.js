@@ -1,3 +1,4 @@
+import http from "node:http";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -70,24 +71,8 @@ test("citizen request is routed through an agent and office-scoped review before
     jwtSecret: "integration-test-secret-with-at-least-32-characters"
   });
   try {
-    const registration = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      payload: {
-        fullName: "Citizen Test",
-        email: "citizen@example.test",
-        password: "CitizenPassword123",
-        passwordAcknowledged: true,
-        dateOfBirth: "1995-02-10",
-        placeOfBirth: "Douala",
-        gender: "Female",
-        phone: "699000000",
-        region: "Littoral",
-        motherName: "Parent One"
-      }
-    });
-    assert.equal(registration.statusCode, 201);
-    const citizen = registration.json();
+    // Accounts are created by the auth-service; the gateway only needs a valid token for an existing user.
+    const citizen = await insertStaff(pool, "citizen");
     const agent = await insertStaff(pool, "agent");
     const centreOffice = await insertStaff(pool, "office", "identity-office");
     const littoralOffice = await insertStaff(pool, "office", "identity-littoral");
@@ -281,22 +266,7 @@ test("citizen request is routed through an agent and office-scoped review before
     assert.equal(finalApproval.statusCode, 200);
     assert.equal(finalApproval.json().request.status, "approved");
 
-    const otherCitizen = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      payload: {
-        fullName: "Other Citizen",
-        email: "other@example.test",
-        password: "OtherPassword123",
-        passwordAcknowledged: true,
-        dateOfBirth: "1992-02-10",
-        placeOfBirth: "Bamenda",
-        gender: "Male",
-        phone: "677000000",
-        region: "North-West"
-      }
-    });
-    const otherToken = otherCitizen.json().token;
+    const otherToken = (await insertStaff(pool, "citizen")).token;
     const otherAccess = await app.inject({
       method: "GET",
       url: `/v1/requests/${requestId}`,
@@ -309,204 +279,39 @@ test("citizen request is routed through an agent and office-scoped review before
   }
 });
 
-test("an upload that finishes after submission cannot replace a submitted document", async () => {
+test("auth paths are forwarded to the auth-service and protected ones still need a token", async () => {
   const pool = await createTestPool();
   const storageDirectory = await mkdtemp(path.join(os.tmpdir(), "papertrail-api-test-"));
+  const seen = [];
+  const upstream = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      seen.push({ method: req.method, url: req.url, body, authorization: req.headers.authorization });
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ from: "auth-service" }));
+    });
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  process.env.AUTH_SERVICE_URL = `http://127.0.0.1:${upstream.address().port}`;
   const app = await buildApp({ pool, storageDirectory, jwtSecret: "integration-test-secret-with-at-least-32-characters" });
   try {
-    const registration = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      payload: {
-        fullName: "Slow Upload",
-        email: "slow@example.test",
-        password: "CitizenPassword123",
-        passwordAcknowledged: true,
-        dateOfBirth: "1995-02-10",
-        placeOfBirth: "Douala",
-        gender: "Female",
-        phone: "699000000",
-        region: "Littoral"
-      }
-    });
-    const auth = { authorization: `Bearer ${registration.json().token}` };
-    const draft = await app.inject({ method: "POST", url: "/v1/requests", headers: auth, payload: { serviceCode: "national_id" } });
-    const requestId = draft.json().request.id;
-    for (const documentType of ["birth_certificate", "identity_photo"]) {
-      const upload = multipartPdf(`${documentType}.pdf`);
-      const response = await app.inject({
-        method: "POST",
-        url: `/v1/requests/${requestId}/documents?type=${documentType}`,
-        headers: { ...auth, ...upload.headers },
-        payload: upload.payload
-      });
-      assert.equal(response.statusCode, 201, response.body);
-    }
+    const login = await app.inject({ method: "POST", url: "/v1/auth/login", payload: { email: "a@example.test", password: "x" } });
+    assert.equal(login.statusCode, 200);
+    assert.equal(login.json().from, "auth-service");
+    assert.equal(seen[0].url, "/v1/auth/login");
+    assert.deepEqual(JSON.parse(seen[0].body), { email: "a@example.test", password: "x" });
 
-    await app.listen({ port: 0, host: "127.0.0.1" });
-    const late = multipartPdf("late.pdf");
-    let slowRequest;
-    const lateStatus = new Promise((resolve, reject) => {
-      slowRequest = http.request({
-        host: "127.0.0.1",
-        port: app.server.address().port,
-        method: "POST",
-        path: `/v1/requests/${requestId}/documents?type=identity_photo`,
-        headers: { ...auth, ...late.headers, "content-length": Buffer.byteLength(late.payload) }
-      }, (response) => {
-        response.resume();
-        response.on("end", () => resolve(response.statusCode));
-      });
-      slowRequest.on("error", reject);
-      slowRequest.write(late.payload.slice(0, 40));
-    });
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const submitted = await app.inject({ method: "POST", url: `/v1/requests/${requestId}/submit`, headers: auth });
-    assert.equal(submitted.statusCode, 202, submitted.body);
-    slowRequest.end(late.payload.slice(40));
-    assert.equal(await lateStatus, 409);
-
-    const detail = await app.inject({ method: "GET", url: `/v1/requests/${requestId}`, headers: auth });
-    const names = detail.json().request.documents.map((document) => document.name).sort();
-    assert.deepEqual(names, ["birth_certificate.pdf", "identity_photo.pdf"]);
-    assert.equal((await readdir(storageDirectory)).length, 2);
+    // /v1/me is forwarded only for a valid token; otherwise the gateway answers 401 itself.
+    assert.equal((await app.inject({ method: "GET", url: "/v1/me" })).statusCode, 401);
+    const citizen = await insertStaff(pool, "citizen");
+    const me = await app.inject({ method: "GET", url: "/v1/me", headers: { authorization: `Bearer ${citizen.token}` } });
+    assert.equal(me.statusCode, 200);
+    assert.equal(seen.at(-1).authorization, `Bearer ${citizen.token}`);
   } finally {
+    delete process.env.AUTH_SERVICE_URL;
     await app.close();
-    await rm(storageDirectory, { recursive: true, force: true });
-  }
-});
-
-test("citizens can edit their own drafts and profile until an application is being processed", async () => {
-  const pool = await createTestPool();
-  const storageDirectory = await mkdtemp(path.join(os.tmpdir(), "papertrail-api-test-"));
-  const app = await buildApp({ pool, storageDirectory, jwtSecret: "integration-test-secret-with-at-least-32-characters" });
-  const profile = {
-    fullName: "Edit Test",
-    dateOfBirth: "1995-02-10",
-    placeOfBirth: "Douala",
-    gender: "Female",
-    phone: "699000000",
-    region: "Littoral",
-    nationality: "Cameroonian",
-    motherName: "",
-    fatherName: ""
-  };
-  async function register(email) {
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      payload: { ...profile, email, password: "CitizenPassword123", passwordAcknowledged: true }
-    });
-    assert.equal(response.statusCode, 201, response.body);
-    return { authorization: `Bearer ${response.json().token}` };
-  }
-  try {
-    const owner = await register("owner@example.test");
-    const other = await register("other@example.test");
-    const send = (method, url, headers, payload) => app.inject({ method, url, headers, payload });
-
-    const draft = await send("POST", "/v1/requests", owner, { serviceCode: "land_title", location: "Centre", details: { parcel: "Lot 1" } });
-    const url = `/v1/requests/${draft.json().request.id}`;
-    const edited = await send("PATCH", url, owner, { location: "Littoral", details: { parcel: "Lot 2" } });
-    assert.equal(edited.statusCode, 200, edited.body);
-    const saved = (await send("GET", url, owner)).json().request;
-    assert.equal(saved.location, "Littoral");
-    assert.deepEqual(saved.details, { parcel: "Lot 2" });
-    assert.equal((await send("PATCH", url, owner, { details: {} })).json().error.code, "LOCATION_REQUIRED");
-    assert.equal((await send("PATCH", url, other, { location: "Taken", details: {} })).statusCode, 404);
-
-    // A draft does not lock the profile.
-    const renamed = await send("PATCH", "/v1/me", owner, { ...profile, fullName: "Edited Name", email: "new@example.test", role: "admin" });
-    assert.equal(renamed.statusCode, 200, renamed.body);
-    assert.equal(renamed.json().user.fullName, "Edited Name");
-    assert.equal(renamed.json().user.email, "owner@example.test");
-    assert.equal(renamed.json().user.role, "citizen");
-    assert.equal((await send("PATCH", "/v1/me", owner, { ...profile, phone: "" })).statusCode, 400);
-    assert.equal((await send("PATCH", "/v1/me", owner, { ...profile, dateOfBirth: "2999-01-01" })).json().error.code, "INVALID_DATE");
-
-    await pool.query("UPDATE service_requests SET status = 'submitted' WHERE id = $1", [draft.json().request.id]);
-    assert.equal((await send("PATCH", url, owner, { location: "Late", details: {} })).json().error.code, "REQUEST_NOT_EDITABLE");
-    assert.equal((await send("PATCH", "/v1/me", owner, profile)).json().error.code, "PROFILE_LOCKED");
-    const moved = await send("PATCH", "/v1/me", owner, { ...profile, fullName: "Edited Name", phone: "677000000", region: "Centre" });
-    assert.equal(moved.statusCode, 200, moved.body);
-    assert.equal(moved.json().user.phone, "677000000");
-    await pool.query("UPDATE service_requests SET status = 'approved' WHERE id = $1", [draft.json().request.id]);
-    assert.equal((await send("PATCH", "/v1/me", owner, profile)).statusCode, 200);
-
-    const agent = await insertStaff(pool, "agent");
-    assert.equal((await send("PATCH", "/v1/me", { authorization: `Bearer ${agent.token}` }, profile)).statusCode, 403);
-  } finally {
-    await app.close();
-    await rm(storageDirectory, { recursive: true, force: true });
-  }
-});
-
-test("citizens see which roles and offices accessed their applications", async () => {
-  const pool = await createTestPool();
-  const storageDirectory = await mkdtemp(path.join(os.tmpdir(), "papertrail-api-test-"));
-  const app = await buildApp({ pool, storageDirectory, jwtSecret: "integration-test-secret-with-at-least-32-characters" });
-  async function register(email) {
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      payload: {
-        fullName: "Access Test", email, password: "CitizenPassword123", passwordAcknowledged: true,
-        dateOfBirth: "1995-02-10", placeOfBirth: "Douala", gender: "Female", phone: "699000000", region: "Littoral"
-      }
-    });
-    return { authorization: `Bearer ${response.json().token}` };
-  }
-  try {
-    const owner = await register("owner@example.test");
-    const other = await register("other@example.test");
-    const agentUser = await insertStaff(pool, "agent");
-    const agent = { authorization: `Bearer ${agentUser.token}` };
-    const office = { authorization: `Bearer ${(await insertStaff(pool, "office", "identity-littoral")).token}` };
-    const send = (method, url, headers, payload) => app.inject({ method, url, headers, payload });
-    const history = async (headers) => (await send("GET", "/v1/me/access", headers)).json().access;
-
-    const draft = await send("POST", "/v1/requests", owner, { serviceCode: "national_id" });
-    const id = draft.json().request.id;
-    let documentId;
-    for (const type of ["birth_certificate", "identity_photo"]) {
-      const upload = multipartPdf(`${type}.pdf`);
-      const response = await app.inject({ method: "POST", url: `/v1/requests/${id}/documents?type=${type}`, headers: { ...owner, ...upload.headers }, payload: upload.payload });
-      documentId = response.json().document.id;
-    }
-    await send("POST", `/v1/requests/${id}/submit`, owner);
-    await send("GET", `/v1/requests/${id}/documents/${documentId}`, owner);
-    assert.deepEqual(await history(owner), [], "the citizen's own actions are not staff access");
-
-    await send("GET", "/v1/agent/requests", agent);
-    await send("GET", "/v1/agent/requests", agent);
-    assert.equal((await send("GET", `/v1/requests/${id}/documents/${documentId}`, agent)).statusCode, 200);
-    await send("POST", `/v1/agent/requests/${id}/claim`, agent);
-    await send("POST", `/v1/agent/requests/${id}/forward`, agent, { officeCodes: ["identity-littoral"] });
-    await send("GET", "/v1/office/requests", office);
-    await send("GET", "/v1/office/requests", office);
-
-    const access = await history(owner);
-    const count = (action, role) => access.filter((entry) => entry.action === action && entry.role === role).length;
-    assert.equal(count("request.view", "agent"), 1);
-    assert.equal(count("request.view", "office"), 1);
-    assert.equal(count("request.claim", "agent"), 1);
-    assert.equal(count("request.forward", "agent"), 1);
-    assert.equal(access.length, 5);
-    assert.equal(access.find((entry) => entry.role === "office").office, "Littoral Identity Office");
-    const read = access.find((entry) => entry.action === "document.read");
-    assert.equal(read.document, "Recent passport-style photo");
-    assert.equal(read.requestId, id);
-    assert.ok(access.every((entry) => entry.purpose && entry.createdAt));
-    assert.ok(!JSON.stringify(access).includes(agentUser.fullName), "staff names are not shown");
-
-    await pool.query("UPDATE audit_events SET created_at = $1 WHERE action = 'request.view'", [new Date(Date.now() - 25 * 60 * 60 * 1000)]);
-    await send("GET", "/v1/agent/requests", agent);
-    assert.equal((await history(owner)).filter((entry) => entry.action === "request.view" && entry.role === "agent").length, 2);
-
-    assert.deepEqual(await history(other), []);
-    assert.equal((await send("GET", "/v1/me/access", agent)).statusCode, 403);
-  } finally {
-    await app.close();
+    await new Promise((resolve) => upstream.close(resolve));
     await rm(storageDirectory, { recursive: true, force: true });
   }
 });

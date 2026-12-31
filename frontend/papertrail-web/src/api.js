@@ -1,35 +1,90 @@
-const SESSION_KEY = 'papertrail-session';
+// Thin client for the PaperTrail API gateway (see backend/contracts/openapi/openapi.yaml).
+// Paths are same-origin: the Vite dev server and the nginx image both proxy /v1 to the gateway.
 
-/** Where the portal sends people who are signed out. Change it to '/signin' once the public page connects to accounts. */
-export const SIGN_IN_PATH = '/app/signin';
+const TOKEN_KEY = 'papertrail.token';
+const REFRESH_KEY = 'papertrail.refresh';
 
-export const API_BASE = import.meta.env.VITE_API_URL || '';
+export const tokenStore = {
+  get: () => {
+    try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+  },
+  getRefresh: () => {
+    try { return localStorage.getItem(REFRESH_KEY); } catch { return null; }
+  },
+  set: (token, refreshToken) => {
+    try {
+      localStorage.setItem(TOKEN_KEY, token);
+      if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
+    } catch { /* storage unavailable */ }
+  },
+  clear: () => {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(REFRESH_KEY);
+    } catch { /* storage unavailable */ }
+  },
+};
 
-export async function api(path, { token, ...options } = {}) {
-  const headers = new Headers(options.headers || {});
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-  if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  const response = await fetch(`${API_BASE}${path}`, { ...options, headers });
-  const payload = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error?.message || `Request failed (${response.status}).`);
-  return payload;
-}
-
-/** "Keep me signed in" uses localStorage; otherwise the session ends with the browser tab. */
-export function getSession() {
-  try {
-    return JSON.parse(sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY));
-  } catch {
-    return null;
+export class ApiError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 
-export function saveSession(session, keep = localStorage.getItem(SESSION_KEY) !== null) {
-  clearSession();
-  (keep ? localStorage : sessionStorage).setItem(SESSION_KEY, JSON.stringify(session));
+async function send(method, path, body) {
+  const headers = { Accept: 'application/json' };
+  const token = tokenStore.get();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'Cannot reach the server. Check your connection and try again.');
+  }
+  const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(res.status, data.error?.code || 'ERROR', data.error?.message || 'Something went wrong. Please try again.');
+  }
+  return data;
 }
 
-export function clearSession() {
-  sessionStorage.removeItem(SESSION_KEY);
-  localStorage.removeItem(SESSION_KEY);
+// Several calls can hit an expired access token together; they share one refresh.
+let refreshing = null;
+function refreshSession() {
+  const refreshToken = tokenStore.getRefresh();
+  if (!refreshToken) return Promise.resolve(false);
+  refreshing ||= send('POST', '/v1/auth/refresh', { refreshToken })
+    .then((r) => { tokenStore.set(r.token, r.refreshToken); return true; })
+    .catch(() => { tokenStore.clear(); return false; })
+    .finally(() => { refreshing = null; });
+  return refreshing;
 }
+
+async function request(method, path, body) {
+  try {
+    return await send(method, path, body);
+  } catch (error) {
+    // An expired access token on a protected call: refresh once, then retry.
+    if (error.status === 401 && tokenStore.get() && !path.startsWith('/v1/auth/') && await refreshSession()) {
+      return send(method, path, body);
+    }
+    throw error;
+  }
+}
+
+export const api = {
+  register: (payload) => request('POST', '/v1/auth/register', payload),
+  verifyEmail: (email, code) => request('POST', '/v1/auth/verify-email', { email, code }),
+  resendCode: (email) => request('POST', '/v1/auth/resend-code', { email }),
+  login: (email, password) => request('POST', '/v1/auth/login', { email, password }),
+  logout: (refreshToken) => request('POST', '/v1/auth/logout', { refreshToken }),
+  forgotPassword: (email) => request('POST', '/v1/auth/forgot-password', { email }),
+  resetPassword: (email, code, newPassword) => request('POST', '/v1/auth/reset-password', { email, code, newPassword }),
+  me: () => request('GET', '/v1/me'),
+  services: () => request('GET', '/v1/services'),
+  offices: (serviceCode) => request('GET', `/v1/offices${serviceCode ? `?serviceCode=${encodeURIComponent(serviceCode)}` : ''}`),
+  requests: () => request('GET', '/v1/requests'),
+};
