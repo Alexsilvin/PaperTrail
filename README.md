@@ -432,10 +432,9 @@ docker compose -f infra/docker/compose.yaml up --build
 
 | Component | Address |
 |---|---|
-| Citizen web app | `http://localhost:3000` |
-| API | `http://localhost:8080` |
-| RabbitMQ management | `http://localhost:15672` |
-| MinIO console | `http://localhost:9001` |
+| PaperTrail web app | `http://localhost:3000` |
+| API gateway | `http://localhost:8080` |
+| Auth service | `http://localhost:8081` |
 | PostgreSQL | `localhost:5432` |
 
 Stop the stack:

@@ -48,13 +48,15 @@ paths:
     post:
       security: []
       summary: Register a citizen account
+      description: Creates an unverified account and emails a 6-digit code (valid 10 minutes). No token is issued until the email is verified.
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/Registration" }
       responses:
-        "201": { description: Account created and signed in }
+        "201": { description: "Account created. Body: { verificationRequired: true, email, expiresInMinutes }" }
+        "502": { description: Verification email could not be sent }
         "400": { $ref: "#/components/responses/BadRequest" }
         "409": { description: Email is already registered }
   /v1/auth/login:
@@ -74,6 +76,42 @@ paths:
       responses:
         "200": { description: Signed-in user and short-lived JWT }
         "401": { description: Invalid credentials }
+        "403": { description: "EMAIL_NOT_VERIFIED. A new code was emailed (rate limited to one per minute)." }
+  /v1/auth/verify-email:
+    post:
+      security: []
+      summary: Confirm the emailed code and sign in
+      description: At most 5 wrong attempts per code. A correct code marks the email verified and returns a JWT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string, pattern: "^[0-9]{6}$" }
+      responses:
+        "200": { description: Signed-in user and short-lived JWT }
+        "400": { description: "INVALID_CODE or CODE_EXPIRED" }
+        "409": { description: Email already verified }
+  /v1/auth/resend-code:
+    post:
+      security: []
+      summary: Email a new verification code
+      description: Always answers 202 so it cannot be used to discover registered emails. At most one email per minute per account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "202": { description: Accepted }
   /v1/me:
     get:
       summary: Get the authenticated user profile

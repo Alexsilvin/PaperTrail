@@ -1,37 +1,4 @@
 services:
-  api-gateway:
-    build:
-      context: ../../backend/services/api-gateway
-    ports: ["8080:8080"]
-    environment:
-      PORT: "8080"
-      CORS_ORIGIN: "http://localhost:3000"
-      PGHOST: postgres
-      PGPORT: "5432"
-      PGDATABASE: papertrail
-      PGUSER: papertrail
-      PGPASSWORD: ${POSTGRES_PASSWORD:-papertrail-dev}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-this-to-a-random-value}
-      UPLOAD_DIR: /var/lib/papertrail/uploads
-    volumes:
-      - papertrail-uploads:/var/lib/papertrail/uploads
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  citizen-web:
-    build:
-      context: ../../frontend/papertrail-web
-    ports: ["3000:80"]
-    depends_on: [api-gateway]
-
-  rabbitmq:
-    image: rabbitmq:3-management-alpine
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-papertrail}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-papertrail-dev}
-    ports: ["5672:5672", "15672:15672"]
-
   postgres:
     image: postgres:16-alpine
     environment:
@@ -47,17 +14,59 @@ services:
       timeout: 3s
       retries: 12
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  # Accounts, sign-in, refresh tokens, email codes, password reset and rate limits.
+  auth-service:
+    build:
+      context: ../../backend/services/auth-service
+    ports: ["8081:8081"]
+    # GMAIL_USER, GMAIL_APP_PASSWORD, MAIL_FROM and BOOTSTRAP_ADMIN_* are read from the .env file in the project root.
+    env_file:
+      - path: ../../.env
+        required: false
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-papertrail}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-papertrail-dev}
-    ports: ["9000:9000", "9001:9001"]
+      PORT: "8081"
+      CORS_ORIGIN: "http://localhost:3000"
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: papertrail
+      PGUSER: papertrail
+      PGPASSWORD: ${POSTGRES_PASSWORD:-papertrail-dev}
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-this-to-a-random-value}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Public entry point: service catalogue, offices, requests and documents. Forwards /v1/auth, /v1/me and
+  # /v1/admin/users to the auth-service.
+  api-gateway:
+    build:
+      context: ../../backend/services/api-gateway
+    ports: ["8080:8080"]
+    environment:
+      PORT: "8080"
+      CORS_ORIGIN: "http://localhost:3000"
+      AUTH_SERVICE_URL: http://auth-service:8081
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: papertrail
+      PGUSER: papertrail
+      PGPASSWORD: ${POSTGRES_PASSWORD:-papertrail-dev}
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-this-to-a-random-value}
+      UPLOAD_DIR: /var/lib/papertrail/uploads
     volumes:
-      - minio-data:/data
+      - papertrail-uploads:/var/lib/papertrail/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+
+  papertrail-web:
+    build:
+      context: ../../frontend/papertrail-web
+    ports: ["3000:80"]
+    depends_on: [api-gateway]
 
 volumes:
   postgres-data:
-  minio-data:
   papertrail-uploads:

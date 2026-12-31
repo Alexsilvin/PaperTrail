@@ -10,7 +10,8 @@ import {
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createToken, hashPassword, validatePassword, verifyPassword, verifyToken } from "./security.js";
+import httpProxy from "@fastify/http-proxy";
+import { verifyToken } from "./security.js";
 import { getMissingDocuments, getService, services } from "./services.js";
 
 const { Pool } = pg;
@@ -34,33 +35,6 @@ function validDate(value) {
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
-function readProfile(body) {
-  if (!validDate(body.dateOfBirth) || body.dateOfBirth >= new Date().toISOString().slice(0, 10)) {
-    throw httpError(400, "INVALID_DATE", "Enter a valid date of birth in the past.");
-  }
-  return {
-    fullName: requireValue(body.fullName, "Full name", 160),
-    dateOfBirth: body.dateOfBirth,
-    placeOfBirth: requireValue(body.placeOfBirth, "Place of birth", 120),
-    gender: requireValue(body.gender, "Gender", 40),
-    phone: requireValue(body.phone, "Phone number", 40),
-    region: requireValue(body.region, "Region", 80),
-    nationality: requireValue(body.nationality || "Cameroonian", "Nationality", 80),
-    motherName: typeof body.motherName === "string" ? body.motherName.trim().slice(0, 160) : "",
-    fatherName: typeof body.fatherName === "string" ? body.fatherName.trim().slice(0, 160) : ""
-  };
-}
-
-// What staff do with an application, and why, as shown in the citizen's access history.
-const ACCESS_PURPOSES = {
-  "request.view": "Work through the applications waiting for review",
-  "document.read": "Check the documents sent with the application",
-  "request.claim": "Take responsibility for the application",
-  "request.forward": "Send the application to the responsible office",
-  "office.request_update": "Record the office's progress or decision",
-  "request.relay_update": "Pass the office's update on to the citizen"
-};
-const ACCESS_LIMIT = 200;
 const VIEW_LOG_INTERVAL = 24 * 60 * 60 * 1000;
 
 function readAnswers(service, body) {
@@ -87,24 +61,6 @@ function detectMimeType(buffer) {
   if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
   if (buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "image/png";
   return null;
-}
-
-function publicUser(user) {
-  return {
-    id: user.id,
-    email: user.email,
-    role: user.role,
-    officeCode: user.office_code || null,
-    fullName: user.full_name,
-    dateOfBirth: user.date_of_birth,
-    placeOfBirth: user.place_of_birth,
-    gender: user.gender,
-    phone: user.phone,
-    region: user.region,
-    nationality: user.nationality || "Cameroonian",
-    motherName: user.mother_name || "",
-    fatherName: user.father_name || ""
-  };
 }
 
 function publicDocument(document) {
@@ -142,6 +98,12 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
   app.decorateRequest("principal", null);
   await app.register(cors, { origin: process.env.CORS_ORIGIN || "http://localhost:3000" });
   await app.register(helmet);
+  // Accounts and sessions live in the auth-service. The gateway forwards these paths so clients only need one address.
+  const authUpstream = process.env.AUTH_SERVICE_URL || "http://localhost:8081";
+  for (const prefix of ["/v1/auth", "/v1/me", "/v1/admin/users"]) {
+    await app.register(httpProxy, { upstream: authUpstream, prefix, rewritePrefix: prefix, http2: false });
+  }
+
   await app.register(multipart, {
     limits: { fileSize: MAX_FILE_SIZE, files: 1, fields: 4 }
   });
@@ -299,141 +261,6 @@ export async function buildApp({ pool, jwtSecret, storageDirectory } = {}) {
       [serviceCode || null]
     );
     return { offices: result.rows };
-  });
-
-  app.post("/v1/auth/register", async (request, reply) => {
-    const body = request.body || {};
-    const email = requireValue(body.email, "Email", 254).toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError(400, "INVALID_EMAIL", "Enter a valid email address.");
-    const profile = readProfile(body);
-    if (!validatePassword(body.password)) {
-      throw httpError(400, "WEAK_PASSWORD", "Use at least 12 characters with uppercase, lowercase, and a number.");
-    }
-    if (body.passwordAcknowledged !== true) {
-      throw httpError(400, "PASSWORD_REMINDER_REQUIRED", "Confirm that you will keep your password safe and remember it.");
-    }
-    const user = {
-      id: randomUUID(),
-      email,
-      passwordHash: await hashPassword(body.password),
-      ...profile
-    };
-    try {
-      const result = await pool.query(
-        `INSERT INTO users (id, email, password_hash, role, full_name, date_of_birth, place_of_birth, gender, phone, region, nationality, mother_name, father_name)
-         VALUES ($1, $2, $3, 'citizen', $4, $5, $6, $7, $8, $9, $10, $11, $12)
-         RETURNING id, email, role, office_code, full_name, date_of_birth, place_of_birth, gender, phone, region, nationality, mother_name, father_name`,
-        [user.id, user.email, user.passwordHash, user.fullName, user.dateOfBirth, user.placeOfBirth, user.gender, user.phone, user.region, user.nationality, user.motherName, user.fatherName]
-      );
-      await audit(request, "account.register", "user", user.id);
-      reply.code(201).send({ token: createToken(result.rows[0], secret), user: publicUser(result.rows[0]) });
-    } catch (error) {
-      if (error.code === "23505") throw httpError(409, "EMAIL_IN_USE", "An account already uses this email address.");
-      throw error;
-    }
-  });
-
-  app.post("/v1/auth/login", async (request, reply) => {
-    const email = requireValue(request.body?.email, "Email", 254).toLowerCase();
-    const password = request.body?.password;
-    const result = await pool.query("SELECT * FROM users WHERE email = $1", [email]);
-    const user = result.rows[0];
-    if (!user || typeof password !== "string" || !(await verifyPassword(password, user.password_hash))) {
-      await audit(request, "account.login", "user", null, "denied", user?.id || null);
-      throw httpError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
-    }
-    await audit(request, "account.login", "user", user.id);
-    reply.send({ token: createToken(user, secret), user: publicUser(user) });
-  });
-
-  app.get("/v1/me", async (request) => {
-    authorize(request, ["citizen", "agent", "office", "admin"]);
-    return { user: publicUser(request.principal) };
-  });
-
-  app.get("/v1/me/access", async (request) => {
-    authorize(request, ["citizen"]);
-    const actions = Object.keys(ACCESS_PURPOSES);
-    const result = await pool.query(
-      `SELECT e.id, e.action, e.detail, e.created_at, u.role, o.name AS office_name, r.id AS request_id, r.service_code
-       FROM audit_events e
-       JOIN service_requests r ON r.id = e.resource_id
-       JOIN users u ON u.id = e.actor_id
-       LEFT JOIN offices o ON o.code = u.office_code
-       WHERE r.citizen_id = $1 AND u.role <> 'citizen' AND e.outcome = 'success'
-         AND e.action IN (${actions.map((_action, index) => `$${index + 2}`).join(", ")})
-       ORDER BY e.created_at DESC
-       LIMIT ${ACCESS_LIMIT + 1}`,
-      [request.principal.id, ...actions]
-    );
-    const access = result.rows.slice(0, ACCESS_LIMIT).map((row) => {
-      const service = getService(row.service_code);
-      const documents = service ? [...service.requiredDocuments, ...service.optionalDocuments] : [];
-      return {
-        id: row.id,
-        action: row.action,
-        role: row.role,
-        office: row.office_name || null,
-        document: row.detail ? documents.find((item) => item.type === row.detail)?.label || row.detail : null,
-        purpose: ACCESS_PURPOSES[row.action],
-        requestId: row.request_id,
-        serviceName: service?.name || row.service_code,
-        createdAt: row.created_at
-      };
-    });
-    return { access, truncated: result.rows.length > ACCESS_LIMIT };
-  });
-
-  app.patch("/v1/me", async (request) => {
-    authorize(request, ["citizen"]);
-    const profile = readProfile(request.body || {});
-    const identity = [profile.fullName, profile.dateOfBirth, profile.placeOfBirth, profile.gender, profile.nationality, profile.motherName, profile.fatherName];
-    // Staff see the live profile, so identity details must not change under an application they are processing.
-    const unchanged = await pool.query(
-      `SELECT id FROM users WHERE id = $1 AND full_name = $2 AND date_of_birth = $3::date AND place_of_birth = $4
-         AND gender = $5 AND nationality = $6 AND COALESCE(mother_name, '') = $7 AND COALESCE(father_name, '') = $8`,
-      [request.principal.id, ...identity]
-    );
-    if (!unchanged.rows[0]) {
-      const open = await pool.query(
-        "SELECT id FROM service_requests WHERE citizen_id = $1 AND status NOT IN ('draft', 'approved', 'rejected') LIMIT 1",
-        [request.principal.id]
-      );
-      if (open.rows[0]) {
-        throw httpError(409, "PROFILE_LOCKED", "Identity details cannot change while an application is being processed. You can still update your phone number and region.");
-      }
-    }
-    const result = await pool.query(
-      `UPDATE users SET full_name = $2, date_of_birth = $3, place_of_birth = $4, gender = $5, nationality = $6,
-         mother_name = $7, father_name = $8, phone = $9, region = $10
-       WHERE id = $1
-       RETURNING id, email, role, office_code, full_name, date_of_birth, place_of_birth, gender, phone, region, nationality, mother_name, father_name`,
-      [request.principal.id, ...identity, profile.phone, profile.region]
-    );
-    await audit(request, "account.update", "user", request.principal.id);
-    return { user: publicUser(result.rows[0]) };
-  });
-
-  app.post("/v1/admin/users", async (request, reply) => {
-    authorize(request, ["admin"]);
-    const body = request.body || {};
-    if (!["agent", "office"].includes(body.role)) throw httpError(400, "INVALID_ROLE", "Only agent or office accounts can be provisioned here.");
-    const email = requireValue(body.email, "Email", 254).toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError(400, "INVALID_EMAIL", "Enter a valid email address.");
-    if (!validatePassword(body.password)) throw httpError(400, "WEAK_PASSWORD", "Use at least 12 characters with uppercase, lowercase, and a number.");
-    const officeCode = body.role === "office" ? requireValue(body.officeCode, "Office code", 80) : null;
-    if (officeCode) {
-      const office = await pool.query("SELECT code FROM offices WHERE code = $1 AND active = true", [officeCode]);
-      if (!office.rows[0]) throw httpError(400, "INVALID_OFFICE", "Choose an active office before creating its account.");
-    }
-    const result = await pool.query(
-      `INSERT INTO users (id, email, password_hash, role, office_code, full_name, date_of_birth, place_of_birth, gender, phone, region)
-       VALUES ($1, $2, $3, $4, $5, $6, '1970-01-01', 'Not applicable', 'Not specified', 'Not specified', 'Not specified')
-       RETURNING id, email, role, office_code, full_name, date_of_birth, place_of_birth, gender, phone, region, nationality, mother_name, father_name`,
-      [randomUUID(), email, await hashPassword(body.password), body.role, officeCode, requireValue(body.fullName, "Full name", 160)]
-    );
-    await audit(request, "staff.provision", "user", result.rows[0].id);
-    reply.code(201).send({ user: publicUser(result.rows[0]) });
   });
 
   app.post("/v1/admin/offices", async (request, reply) => {
@@ -1059,21 +886,6 @@ async function migrate(pool) {
   }
 }
 
-async function bootstrapAdmin(pool) {
-  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
-  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
-  if (!email && !password) return;
-  if (!email || !password || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !validatePassword(password)) {
-    throw new Error("Set both BOOTSTRAP_ADMIN_EMAIL and a strong BOOTSTRAP_ADMIN_PASSWORD to bootstrap the first admin.");
-  }
-  await pool.query(
-    `INSERT INTO users (id, email, password_hash, role, full_name, date_of_birth, place_of_birth, gender, phone, region)
-     VALUES ($1, $2, $3, 'admin', 'Platform Administrator', '1970-01-01', 'Not applicable', 'Not specified', 'Not specified', 'Not specified')
-     ON CONFLICT (email) DO NOTHING`,
-    [randomUUID(), email.toLowerCase(), await hashPassword(password)]
-  );
-}
-
 async function start() {
   const pool = new Pool(process.env.DATABASE_URL ? {
     connectionString: process.env.DATABASE_URL
@@ -1085,7 +897,6 @@ async function start() {
     database: process.env.PGDATABASE || "papertrail"
   });
   await migrate(pool);
-  await bootstrapAdmin(pool);
   const app = await buildApp({ pool });
   const port = Number(process.env.PORT || 8080);
   await app.listen({ port, host: "0.0.0.0" });

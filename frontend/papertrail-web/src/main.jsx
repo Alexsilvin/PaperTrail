@@ -11,11 +11,14 @@ import '@fontsource/courier-prime/700.css';
 import '@fontsource/mrs-saint-delafield/400.css';
 import './styles.css';
 import App from './App.jsx';
+import { AuthProvider } from './auth.jsx';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
-      <App />
+      <AuthProvider>
+        <App />
+      </AuthProvider>
     </BrowserRouter>
   </React.StrictMode>
 );
